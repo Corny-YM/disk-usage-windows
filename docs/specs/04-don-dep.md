@@ -23,6 +23,8 @@ Phân vân giữa hai mức thì chọn mức thận trọng hơn. Mục dưới
 | `Local\D3DSCache` | Cache đổ bóng DirectX | Ứng dụng và game tự tạo lại |
 | `Local\NVIDIA\DXCache`, `Local\NVIDIA\GLCache` | Cache đổ bóng NVIDIA | Ứng dụng và game tự tạo lại |
 
+Ba cache đổ bóng được chuyển từng file, xem `05-xoa-an-toan.md`. Chỉ áp dụng cho cache mà mỗi file đứng riêng được. `CrashDumps` và mọi mục khác vẫn đi nguyên cả thư mục, vì thiếu một phần là hỏng.
+
 Với `Local\Temp`: xét thời điểm ghi **hoặc tạo**, lấy cái muộn hơn, của mọi thứ bên trong mục, không chỉ của chính thư mục đó. File giải nén hay chép vào có thể mang giờ ghi cũ dù vừa xuất hiện. Kiểm tra lại ngay trước khi chuyển.
 
 ### Rebuildable, đường dẫn cố định

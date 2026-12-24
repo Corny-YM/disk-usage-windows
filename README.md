@@ -16,7 +16,7 @@ App đang được phát triển: các màn hình chính đã có và đang dùn
 - **Ổ đĩa:** còn trống bao nhiêu, thư mục nào chiếm nhiều chỗ nhất.
 - **Duyệt:** đi từng cấp thư mục, mở trong Explorer hoặc chuyển vào Thùng rác.
 - **Thay đổi:** so sánh các lần quét để thấy thư mục nào tăng, giảm.
-- **Dọn dẹp:** gợi ý thứ dọn được. App chỉ chuyển vào Thùng rác, không xoá vĩnh viễn.
+- **Dọn dẹp:** gợi ý thứ dọn được. App chỉ chuyển vào Thùng rác. Xoá hẳn chỉ xảy ra khi bạn bấm "Dọn sạch Thùng rác" và xác nhận.
 - **Lịch tự quét:** quét theo giờ đã đặt, kể cả khi app đang đóng.
 
 App không cần quyền quản trị và không gửi gì ra mạng.

@@ -55,6 +55,9 @@ Bốn thẻ thư mục theo mức an toàn, danh sách của thẻ đang mở, t
 - Lựa chọn giữ nguyên khi chuyển thẻ. Thanh tổng cộng mọi thẻ.
 - Thẻ Được bảo vệ chỉ để xem, không có ô chọn.
 - Bàn phím trong danh sách: ↑ ↓ để đi, Space để chọn, Enter để mở mục đó ở màn Duyệt, Ctrl+A chọn cả nhóm.
+- Bấm vào dòng đường dẫn thì mở thư mục đó trong Explorer, không tích chọn. Bấm chỗ khác trên dòng thì tích chọn. Thẻ Được bảo vệ cũng vậy.
+- Dưới dung lượng ghi ngày thay đổi gần nhất của các file bên trong: "Đổi hôm nay", "Đổi ngày 17/12". Rê chuột để xem giờ chính xác.
+- Góc trên có "Dọn sạch Thùng rác" kèm dung lượng khi Thùng rác có đồ.
 - Không có gợi ý: "Không có gì cần dọn".
 - Dữ liệu không phải từ lần quét trong phiên này thì yêu cầu quét lại trước khi dọn.
 

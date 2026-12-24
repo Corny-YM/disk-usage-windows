@@ -1,6 +1,6 @@
 # 05. Xoá an toàn
 
-App chỉ có một cách bỏ đi một thứ: chuyển vào Thùng rác. Không vào được thì mục đó ở nguyên chỗ cũ.
+App chỉ có một cách bỏ đi một thứ: chuyển vào Thùng rác. Không vào được thì mục đó ở nguyên chỗ cũ. Xoá hẳn chỉ có ở nút "Dọn sạch Thùng rác", xem cuối trang.
 
 ## Trình tự
 
@@ -25,7 +25,7 @@ Dùng `trash::delete` từ 5.4.2, bọc trong `platform::recycle`. Lý do chọn
 pub enum RecycleError {
     TooLarge,           // does not fit the Recycle Bin of that drive
     BinFull,            // fits only if Windows drops older things for good
-    InUse(Vec<String>), // program names, may be empty
+    InUse(Vec<String>), // programs that can be closed, may be empty
     NoRecycleBin,       // network share, some removable drives
     Gone,               // missing or changed since the scan
     Fresh,              // in Temp and changed in the last 24 hours
@@ -43,7 +43,8 @@ COM chạy trên luồng nền riêng, không phải luồng giao diện.
 |---|---|
 | Quá lớn cho Thùng rác | Giữ nguyên. Với Docker thì hiện lệnh `docker system prune`; mục khác thì có nút mở trong Explorer |
 | Thùng rác sắp đầy | Giữ nguyên. Khi đầy, Windows tự xoá hẳn đồ cũ trong Thùng rác, nên app không chuyển thêm mà mời người dùng dọn Thùng rác trước |
-| Đang được dùng | Giữ nguyên, nêu tên chương trình, có nút "Thử lại" |
+| Đang được dùng | Giữ nguyên, nêu tối đa 3 chương trình đóng được, có nút "Thử lại". Không nêu Explorer, dịch vụ, tiến trình của Windows hay chính app này |
+| Cache đổ bóng có file đang mở | Chuyển các file còn lại, nói đã chuyển bao nhiêu và còn bao nhiêu. Không coi là lỗi, không có "Thử lại" |
 | Đã đổi hoặc biến mất | Bỏ qua, gợi ý quét lại |
 | Ổ không có Thùng rác | Không hiện nút xoá, chỉ có "Mở trong Explorer" |
 | Được bảo vệ | Nút bị tắt, có dòng giải thích |
@@ -62,7 +63,22 @@ Thư mục có file đang mở bên trong trả về `COPYENGINE_E_SHARING_VIOLA
 
 Dùng Restart Manager: `RmStartSession`, `RmRegisterResources`, `RmGetList`, `RmEndSession`. API này nhận **file**, không nhận thư mục. Với thư mục, đăng ký tối đa 500 file bên trong, ưu tiên `.exe`, `.dll`, `.db` và file mới ghi. Không tìm ra thì nói "một chương trình đang dùng mục này", không đoán tên. Không bao giờ tự đóng chương trình.
 
+### Chuyển từng file
+
+`Item::piecemeal` chỉ bật cho cache đổ bóng. Từng file đi qua `cleanup::protection` rồi `platform::recycle`; các thư mục ở lại. `Moved` cho biết phần đã chuyển (`size`) và phần còn lại (`left`, `left_files`). Không chuyển được file nào thì trả về lỗi của file đầu tiên.
+
+## Dọn sạch Thùng rác
+
+Nút ở góc màn Dọn dẹp, chỉ hiện khi Thùng rác có đồ, và ở hộp kết quả sau khi chuyển.
+
+1. Bấm nút thì app đọc lại Thùng rác bằng `SHQueryRecycleBin` cho mọi ổ.
+2. Hộp hỏi lại nêu số mục, dung lượng, nói rõ gồm cả thứ xoá ngoài app và không khôi phục được. Có đường mở Thùng rác để xem trước. Nút "Huỷ" giữ tiêu điểm.
+3. Xác nhận thì gọi `SHEmptyRecycleBin`, rồi đọc lại Thùng rác và dung lượng trống của mọi nơi quét.
+4. Còn sót thì nói còn bao nhiêu. Không đọc được Thùng rác thì không cho xoá.
+
 ## Test
+
+- Test không bao giờ dọn Thùng rác thật: `emptying::Bin::REAL` trong bản test không gọi Windows
 
 - Test tự động chỉ chuyển file do chính test tạo trong thư mục tạm
 - `RecycleError` cho mục không tồn tại và mục được bảo vệ

@@ -48,6 +48,12 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Inno Setup 7.1.1 (24/12/2026, M5).** Bản ổn định mới nhất lúc làm bộ cài. Workflow phát hành tải đúng bản này và đối chiếu SHA-256.
 
+**Cache đổ bóng được chuyển từng file (25/12/2026, người dùng báo lỗi).** Trình điều khiển đồ hoạ luôn mở vài file cho mọi chương trình đang vẽ, kể cả app này, nên chuyển cả thư mục thì không bao giờ được. File đang mở thì ở lại, và đó là kết quả bình thường.
+
+**Có nút dọn sạch Thùng rác (25/12/2026, người dùng yêu cầu).** Đây là chỗ duy nhất app xoá hẳn. Windows tự xoá bằng `SHEmptyRecycleBin`, app không đưa đường dẫn nào vào. Dọn mọi ổ như lệnh của Windows, và luôn hỏi lại kèm số mục và dung lượng vừa đọc.
+
+**Ngày thay đổi tính theo file (25/12/2026).** Lấy lúc ghi hoặc tạo muộn nhất của các file bên trong, đọc ngay trong lúc quét. Ngày của chính thư mục trong Explorer chỉ đổi khi thêm bớt mục ngay cấp đó nên không nói lên nhiều. Không lưu vào lịch sử, vì màn Dọn dẹp luôn cần quét mới.
+
 **CRT tĩnh đặt trong `.cargo/config.toml` (24/12/2026, M5).** Áp dụng cho mọi bản build, để bản dev và bản phát hành không khác nhau.
 
 ## Còn mở
