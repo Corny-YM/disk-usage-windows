@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 
 pub use dir::{Entry, EntryKind, list_dir, list_dir_portable};
 pub use folders::{KnownFolders, known_folders};
-pub use in_use::programs_using;
+pub use in_use::{Program, programs_using};
 pub use lock::{Running, ScanLock};
-pub use recycle::{RecycleBin, recycle_bin};
+pub use recycle::{BinContents, RecycleBin, bin_contents, empty_recycle_bin, recycle_bin};
 pub(crate) use recycle::{RecycleFailure, recycle};
 pub use schtasks::{Scheduler, user_name};
-pub use shell::{animations_enabled, open_recycle_bin, reveal};
+pub use shell::{animations_enabled, open_folder, open_recycle_bin, reveal};
 pub use volumes::{DriveKind, Volume, is_spinning, volume_of, volumes};
 
 /// The one spelling of a folder used for scanning: absolute, junctions

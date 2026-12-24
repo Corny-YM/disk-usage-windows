@@ -451,6 +451,7 @@ fn collect(
             Some(shield) if !shield.inside && shield.why != Why::Root => kept.push(Kept {
                 names: names.clone(),
                 size: child.size,
+                changed: child.changed,
                 why: shield.why,
             }),
             Some(_) => collect(child, path, names, survey, kept),

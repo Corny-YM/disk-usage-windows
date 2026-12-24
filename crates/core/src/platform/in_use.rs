@@ -7,8 +7,8 @@ use std::time::SystemTime;
 
 use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows::Win32::System::RestartManager::{
-    CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
-    RmStartSession,
+    CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmCritical, RmEndSession, RmExplorer, RmGetList,
+    RmRegisterResources, RmService, RmStartSession,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -19,9 +19,33 @@ const MOST_FILES: usize = 500;
 /// Folders looked into to find them.
 const MOST_DIRS: usize = 5000;
 
-/// Names of the programs using `path` or something in it. Empty when none could
-/// be found, which does not mean that there is none.
-pub fn programs_using(path: &Path) -> Vec<String> {
+/// Parts of Windows that have windows of their own but that nobody can close
+/// for good. The Restart Manager takes them for ordinary programs.
+const PARTS_OF_WINDOWS: [&str; 7] = [
+    "PhoneExperienceHost.exe",
+    "SearchHost.exe",
+    "ShellExperienceHost.exe",
+    "ShellHost.exe",
+    "StartMenuExperienceHost.exe",
+    "TextInputHost.exe",
+    "Widgets.exe",
+];
+
+/// The process id of the kernel, on every computer.
+const SYSTEM_PROCESS: u32 = 4;
+
+/// A program that has something open.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Program {
+    pub name: String,
+    /// Whether asking the user to close it makes sense. Not for this app
+    /// itself, services and parts of Windows.
+    pub closable: bool,
+}
+
+/// The programs using `path` or something in it. Empty when none could be
+/// found, which does not mean that there is none.
+pub fn programs_using(path: &Path) -> Vec<Program> {
     let files = if path.is_dir() {
         likely_open(path)
     } else {
@@ -30,11 +54,11 @@ pub fn programs_using(path: &Path) -> Vec<String> {
     if files.is_empty() {
         return Vec::new();
     }
-    let names = Session::start().map(|session| session.users_of(&files));
-    let mut names = names.unwrap_or_default();
-    names.sort_unstable();
-    names.dedup();
-    names
+    let programs = Session::start().map(|session| session.users_of(&files));
+    let mut programs = programs.unwrap_or_default();
+    programs.sort_unstable();
+    programs.dedup();
+    programs
 }
 
 /// The files most likely to be open: programs, databases, then the newest.
@@ -81,7 +105,7 @@ impl Session {
         (result == ERROR_SUCCESS).then_some(Self(handle))
     }
 
-    fn users_of(&self, files: &[PathBuf]) -> Vec<String> {
+    fn users_of(&self, files: &[PathBuf]) -> Vec<Program> {
         // It does not take the `\\?\` prefix.
         let names: Vec<Vec<u16>> = files
             .iter()
@@ -110,7 +134,7 @@ impl Session {
             };
             if result == ERROR_SUCCESS {
                 found.truncate(count as usize);
-                return found.iter().map(|app| from_wide(&app.strAppName)).collect();
+                return found.iter().map(program).collect();
             }
             if result != ERROR_MORE_DATA {
                 break;
@@ -118,6 +142,21 @@ impl Session {
             found.resize(needed as usize + 4, RM_PROCESS_INFO::default());
         }
         Vec::new()
+    }
+}
+
+fn program(info: &RM_PROCESS_INFO) -> Program {
+    let name = from_wide(&info.strAppName);
+    let id = info.Process.dwProcessId;
+    let fixed = [RmCritical, RmExplorer, RmService].contains(&info.ApplicationType)
+        || id == SYSTEM_PROCESS
+        || id == std::process::id()
+        || PARTS_OF_WINDOWS
+            .iter()
+            .any(|part| part.eq_ignore_ascii_case(&name));
+    Program {
+        name,
+        closable: !fixed,
     }
 }
 
@@ -130,6 +169,8 @@ impl Drop for Session {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::System::RestartManager::RmMainWindow;
+
     use super::*;
 
     #[test]
@@ -139,8 +180,33 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let _open = std::fs::File::create(folder.join("open.db")).unwrap();
         std::fs::write(folder.join("closed.txt"), "x").unwrap();
-        assert_eq!(programs_using(&folder).len(), 1);
-        assert_eq!(programs_using(&folder.join("open.db")).len(), 1);
+        for path in [&folder, &folder.join("open.db")] {
+            let programs = programs_using(path);
+            assert_eq!(programs.len(), 1, "{programs:?}");
+            // Nobody should be told to close the app they are using.
+            assert!(!programs[0].closable);
+        }
         assert!(programs_using(&folder.join("closed.txt")).is_empty());
+    }
+
+    #[test]
+    fn parts_of_windows_cannot_be_closed() {
+        let closable = |name: &str, kind, id| {
+            let mut info = RM_PROCESS_INFO {
+                ApplicationType: kind,
+                ..Default::default()
+            };
+            info.Process.dwProcessId = id;
+            for (to, from) in info.strAppName.iter_mut().zip(name.encode_utf16()) {
+                *to = from;
+            }
+            program(&info).closable
+        };
+        // Never the id of a real process: those are multiples of four.
+        assert!(closable("Trò chơi", RmMainWindow, 7));
+        assert!(!closable("textinputhost.exe", RmMainWindow, 7));
+        assert!(!closable("Windows Explorer", RmExplorer, 7));
+        assert!(!closable("Print Spooler", RmService, 7));
+        assert!(!closable("System", RmMainWindow, SYSTEM_PROCESS));
     }
 }

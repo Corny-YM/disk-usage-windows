@@ -6,13 +6,14 @@ pub mod rules;
 use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, SystemTime};
 
 pub use protection::{Protection, Refusal, Shield, Survey, Why};
 pub use rules::{Advice, Kept, Level, Suggestion, advise};
 
 use crate::platform::{
-    self, DriveKind, EntryKind, KnownFolders, RecycleBin, RecycleFailure, Volume,
+    self, DriveKind, EntryKind, KnownFolders, Program, RecycleBin, RecycleFailure, Volume,
 };
 use crate::scan::Lister;
 
@@ -27,6 +28,18 @@ pub struct Item {
     pub size: u64,
     /// From the Temp folder: must not have changed lately.
     pub temp: bool,
+    /// A folder whose files go one by one, because somebody always has a few of
+    /// them open. Only for caches in which every file stands on its own.
+    pub piecemeal: bool,
+}
+
+/// What came of an item that went to the Recycle Bin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moved {
+    pub size: u64,
+    /// What stayed behind. Always zero for an item that goes as a whole.
+    pub left: u64,
+    pub left_files: u64,
 }
 
 /// Why something stayed where it was.
@@ -36,7 +49,7 @@ pub enum RecycleError {
     TooLarge,
     /// Fits only if Windows deletes older things in there for good.
     BinFull,
-    /// Names of the programs, may be empty.
+    /// Names of the programs that can be closed, may be empty.
     InUse(Vec<String>),
     NoRecycleBin,
     /// Missing, or not the same thing as at the scan.
@@ -104,12 +117,16 @@ pub fn check(
             return Err(RecycleError::Fresh);
         }
     }
-    let volume = platform::volume_of(&path).map_err(|_| RecycleError::NoRecycleBin)?;
+    fits(&bin_for(&path)?, item.size, before)?;
+    Ok(path)
+}
+
+fn bin_for(path: &Path) -> Result<RecycleBin, RecycleError> {
+    let volume = platform::volume_of(path).map_err(|_| RecycleError::NoRecycleBin)?;
     if volume.kind == DriveKind::Network {
         return Err(RecycleError::NoRecycleBin);
     }
-    fits(&platform::recycle_bin(&volume.root), item.size, before)?;
-    Ok(path)
+    Ok(platform::recycle_bin(&volume.root))
 }
 
 fn fits(bin: &RecycleBin, size: u64, before: u64) -> Result<(), RecycleError> {
@@ -137,28 +154,118 @@ fn fits(bin: &RecycleBin, size: u64, before: u64) -> Result<(), RecycleError> {
 /// Move one item to the Recycle Bin, or leave it untouched and say why. There
 /// is no other way out of this app for a user's file.
 ///
+/// `done` counts the bytes moved so far, for those who watch.
+///
 /// Slow, and uses COM: not for the UI thread.
-pub fn recycle(guard: &Protection, item: &Item, now: SystemTime) -> Result<(), RecycleError> {
+pub fn recycle(
+    guard: &Protection,
+    item: &Item,
+    now: SystemTime,
+    done: &AtomicU64,
+) -> Result<Moved, RecycleError> {
     let path = check(guard, item, 0, now)?;
-    platform::recycle(&path).map_err(|failure| match failure {
+    if item.piecemeal && item.is_dir {
+        return recycle_files(guard, &path, done);
+    }
+    platform::recycle(&path).map_err(|failure| explain(failure, &path))?;
+    done.fetch_add(item.size, Relaxed);
+    Ok(Moved {
+        size: item.size,
+        ..Moved::default()
+    })
+}
+
+/// Move every file in `folder` that nobody holds on to. The folders stay, as
+/// the owner of a cache expects to find them.
+fn recycle_files(
+    guard: &Protection,
+    folder: &Path,
+    done: &AtomicU64,
+) -> Result<Moved, RecycleError> {
+    let files = files_in(folder)
+        .map_err(|e| RecycleError::Other(format!("Không đọc được thư mục này: {e}")))?;
+    // The cache may have grown since the scan.
+    let total = files.iter().map(|(_, size)| size).sum();
+    fits(&bin_for(folder)?, total, 0)?;
+    let mut moved = Moved::default();
+    let mut first_failure = None;
+    for (file, size) in files {
+        // Each one on its own: a lot can happen while the others are moved.
+        let result = match guard.check(&file) {
+            Ok(real) => platform::recycle(&real),
+            Err(Refusal::Gone) => Err(RecycleFailure::Gone),
+            Err(Refusal::Protected(shield)) => {
+                moved.left += size;
+                moved.left_files += 1;
+                first_failure.get_or_insert(RecycleError::Protected(shield));
+                continue;
+            }
+        };
+        match result {
+            Ok(()) => {
+                moved.size += size;
+                done.fetch_add(size, Relaxed);
+            }
+            // Its owner was faster.
+            Err(RecycleFailure::Gone) => {}
+            Err(failure) => {
+                moved.left += size;
+                moved.left_files += 1;
+                if first_failure.is_none() {
+                    first_failure = Some(explain(failure, &file));
+                }
+            }
+        }
+    }
+    match first_failure {
+        Some(e) if moved.size == 0 => Err(e),
+        _ => Ok(moved),
+    }
+}
+
+/// All files below `folder` with the bytes they take. Does not follow links.
+fn files_in(folder: &Path) -> io::Result<Vec<(PathBuf, u64)>> {
+    let lister = Lister::for_path(folder);
+    let mut files = Vec::new();
+    let mut waiting = vec![std::fs::canonicalize(folder)?];
+    while let Some(dir) = waiting.pop() {
+        lister.list(&dir, |entry| {
+            let path = dir.join(&entry.name);
+            match entry.kind {
+                EntryKind::Dir => waiting.push(path),
+                EntryKind::File => files.push((path, entry.allocated)),
+                EntryKind::Link | EntryKind::CloudOnlyDir => {}
+            }
+            ControlFlow::Continue(())
+        })?;
+    }
+    Ok(files)
+}
+
+fn explain(failure: RecycleFailure, path: &Path) -> RecycleError {
+    let names = |programs: Vec<Program>| {
+        let closable = programs.into_iter().filter(|p| p.closable);
+        closable.map(|p| p.name).collect()
+    };
+    match failure {
         RecycleFailure::TooLarge => RecycleError::TooLarge,
         RecycleFailure::NoRecycleBin => RecycleError::NoRecycleBin,
         RecycleFailure::Gone => RecycleError::Gone,
-        RecycleFailure::InUse => RecycleError::InUse(platform::programs_using(&path)),
+        RecycleFailure::InUse => RecycleError::InUse(names(platform::programs_using(path))),
         RecycleFailure::Denied => {
             // Windows says "denied" for a folder with an open file in it, too.
-            let names = platform::programs_using(&path);
-            if names.is_empty() {
+            let programs = platform::programs_using(path);
+            if programs.is_empty() {
                 RecycleError::Denied
             } else {
-                RecycleError::InUse(names)
+                RecycleError::InUse(names(programs))
             }
         }
         RecycleFailure::TooDeep => RecycleError::Other("Đường dẫn quá dài so với Thùng rác".into()),
         RecycleFailure::Other(reason) => {
             RecycleError::Other(format!("Windows không chuyển được: {reason}"))
         }
-    })
+    }
 }
 
 /// `None`, an unknown time, never counts as old.

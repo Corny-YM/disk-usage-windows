@@ -95,7 +95,12 @@ fn item(path: &Path) -> Item {
         is_dir: path.is_dir(),
         size: 1,
         temp: false,
+        piecemeal: false,
     }
+}
+
+fn move_now(guard: &Protection, item: &Item) -> Result<Moved, RecycleError> {
+    recycle(guard, item, SystemTime::now(), &AtomicU64::new(0))
 }
 
 fn binned(home: &Home) -> Vec<String> {
@@ -119,17 +124,20 @@ fn one_failure_does_not_stop_the_others() {
     let gone = home.top.join("gone.bin");
     let last = home.file("last.bin");
     let guard = home.guard();
-    let now = SystemTime::now();
     let mut results = Vec::new();
     for path in [folder, &secret, &gone, &last] {
         let mut item = item(path);
         item.is_dir = path == folder;
-        results.push(recycle(&guard, &item, now));
+        results.push(move_now(&guard, &item));
     }
-    assert_eq!(results[0], Ok(()));
+    let all = Moved {
+        size: 1,
+        ..Moved::default()
+    };
+    assert_eq!(results[0], Ok(all));
     assert!(matches!(results[1], Err(RecycleError::Protected(_))));
     assert_eq!(results[2], Err(RecycleError::Gone));
-    assert_eq!(results[3], Ok(()));
+    assert_eq!(results[3], Ok(all));
     assert!(!folder.exists() && secret.exists() && !last.exists());
     // Really in the bin, not deleted.
     assert_eq!(binned(&home), ["last.bin", "đồ cũ"]);
@@ -147,8 +155,9 @@ fn an_open_file_stays() {
         .open(&path)
         .unwrap();
     for target in [path.as_path(), path.parent().unwrap()] {
-        match recycle(&guard, &item(target), SystemTime::now()) {
-            Err(RecycleError::InUse(names)) => assert_eq!(names.len(), 1, "{names:?}"),
+        match move_now(&guard, &item(target)) {
+            // This very program has it open: no use in naming it.
+            Err(RecycleError::InUse(names)) => assert!(names.is_empty(), "{names:?}"),
             other => panic!("{other:?}"),
         }
         assert!(path.exists());
@@ -156,6 +165,64 @@ fn an_open_file_stays() {
     drop(open);
     assert_eq!(fs::read(&path).unwrap(), b"x");
     assert!(binned(&home).is_empty());
+}
+
+#[test]
+fn a_cache_goes_file_by_file_around_the_open_ones() {
+    let home = Home::new();
+    let _tidy = Tidy(home.top.clone());
+    let open = home.file(r"cache\open.bin");
+    let folder = open.parent().unwrap();
+    let others = ["one.bin", "two.bin", r"sâu\three.bin"];
+    let others = others.map(|name| home.file(&format!(r"cache\{name}")));
+    for path in others.iter().chain([&open]) {
+        fs::write(path, vec![1; 64 * 1024]).unwrap();
+    }
+    let guard = home.guard();
+    let hold = || {
+        let mut options = OpenOptions::new();
+        options.read(true).share_mode(0).open(&open).unwrap()
+    };
+    let held = hold();
+    let mut wanted = item(folder);
+    // As a whole it cannot go.
+    assert!(matches!(
+        move_now(&guard, &wanted),
+        Err(RecycleError::InUse(_))
+    ));
+    assert!(others.iter().all(|path| path.exists()));
+
+    wanted.piecemeal = true;
+    let done = AtomicU64::new(0);
+    let moved = recycle(&guard, &wanted, SystemTime::now(), &done).unwrap();
+    assert_eq!((moved.size, moved.left), (3 * 64 * 1024, 64 * 1024));
+    assert_eq!(moved.left_files, 1);
+    assert_eq!(done.into_inner(), moved.size);
+    assert!(open.exists() && folder.join("sâu").exists());
+    assert!(!others.iter().any(|path| path.exists()));
+    assert_eq!(binned(&home), ["one.bin", "three.bin", "two.bin"]);
+
+    // Nothing but the open one is left: now it is a failure.
+    assert!(matches!(
+        move_now(&guard, &wanted),
+        Err(RecycleError::InUse(_))
+    ));
+    drop(held);
+    assert_eq!(move_now(&guard, &wanted).unwrap().left, 0);
+    assert!(!open.exists() && folder.exists());
+}
+
+#[test]
+fn a_cache_is_protected_like_anything_else() {
+    let home = Home::new();
+    let cookies = home.file(r"cache\EBWebView\Cookies");
+    let mut wanted = item(cookies.ancestors().nth(2).unwrap());
+    wanted.piecemeal = true;
+    assert!(matches!(
+        move_now(&home.guard(), &wanted),
+        Err(RecycleError::Protected(_))
+    ));
+    assert!(cookies.exists());
 }
 
 #[test]

@@ -42,6 +42,8 @@ pub struct Suggestion {
     pub names: Vec<String>,
     /// A command of the tool itself that cleans up better.
     pub command: Option<&'static str>,
+    /// The last change of a file in it, in Unix time, if known.
+    pub changed: Option<i64>,
     pub item: Item,
 }
 
@@ -50,6 +52,8 @@ pub struct Suggestion {
 pub struct Kept {
     pub names: Vec<String>,
     pub size: u64,
+    /// As in [`Suggestion::changed`].
+    pub changed: Option<i64>,
     pub why: Why,
 }
 
@@ -88,12 +92,12 @@ impl Advice {
         });
     }
 
-    /// The level of a suggestion for exactly this path of the tree.
-    pub fn level(&self, names: &[impl AsRef<str>]) -> Option<Level> {
+    /// The suggestion for exactly this path of the tree.
+    pub fn suggestion(&self, names: &[impl AsRef<str>]) -> Option<&Suggestion> {
         let same = |s: &&Suggestion| {
             s.names.len() == names.len() && s.names.iter().zip(names).all(|(a, b)| a == b.as_ref())
         };
-        self.suggestions.iter().find(same).map(|s| s.level)
+        self.suggestions.iter().find(same)
     }
 }
 
@@ -158,6 +162,8 @@ struct Fixed {
     title: &'static str,
     reason: &'static str,
     command: Option<&'static str>,
+    /// See [`Item::piecemeal`].
+    piecemeal: bool,
 }
 
 fn fixed_rules(folders: &KnownFolders, env: Env<'_>) -> Vec<Fixed> {
@@ -174,7 +180,27 @@ fn fixed_rules(folders: &KnownFolders, env: Env<'_>) -> Vec<Fixed> {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
-    let mut rules = Vec::new();
+    // Seen on a real computer; Disk Cleanup lists the first as "DirectX Shader
+    // Cache", NVIDIA support says to empty the others when they misbehave. The
+    // graphics driver keeps a few of the files open for every program that
+    // draws, this app included, so the folder as a whole can never be moved.
+    let nvidia = local.join("NVIDIA");
+    let shaders = [
+        (local.join("D3DSCache"), "Cache đổ bóng DirectX"),
+        (nvidia.join("DXCache"), "Cache đổ bóng NVIDIA"),
+        (nvidia.join("GLCache"), "Cache đổ bóng NVIDIA"),
+    ];
+    let mut rules: Vec<Fixed> = shaders
+        .into_iter()
+        .map(|(path, title)| Fixed {
+            path,
+            level: Safe,
+            title,
+            reason: "Ứng dụng và game tự tạo lại",
+            command: None,
+            piecemeal: true,
+        })
+        .collect();
     let mut add = |path: PathBuf, level, title, reason| {
         rules.push(Fixed {
             path,
@@ -182,6 +208,7 @@ fn fixed_rules(folders: &KnownFolders, env: Env<'_>) -> Vec<Fixed> {
             title,
             reason,
             command: None,
+            piecemeal: false,
         });
     };
 
@@ -193,23 +220,6 @@ fn fixed_rules(folders: &KnownFolders, env: Env<'_>) -> Vec<Fixed> {
         "Bản ghi lỗi ứng dụng",
         "Chỉ dùng để chẩn đoán lỗi",
     );
-    // Seen on a real computer; Disk Cleanup lists the first as "DirectX Shader
-    // Cache", NVIDIA support says to empty the others when they misbehave.
-    add(
-        local.join("D3DSCache"),
-        Safe,
-        "Cache đổ bóng DirectX",
-        "Ứng dụng và game tự tạo lại",
-    );
-    for name in ["DXCache", "GLCache"] {
-        let path = local.join("NVIDIA").join(name);
-        add(
-            path,
-            Safe,
-            "Cache đổ bóng NVIDIA",
-            "Ứng dụng và game tự tạo lại",
-        );
-    }
 
     // Caches that a variable may have moved. The variable names the folder
     // itself, and nothing stops people from keeping other things in there, so
@@ -370,6 +380,7 @@ fn fixed_rules(folders: &KnownFolders, env: Env<'_>) -> Vec<Fixed> {
         title: "Ổ đĩa ảo Docker",
         reason: "Mất mọi image và container, nên dùng lệnh dọn của Docker",
         command: Some("docker system prune"),
+        piecemeal: false,
     });
     rules
 }
@@ -431,11 +442,13 @@ impl<'a> Finder<'a> {
             title,
             reason,
             command: None,
+            changed: node.changed,
             item: Item {
                 path: self.real(&names),
                 is_dir: node.kind == NodeKind::Dir,
                 size: node.size,
                 temp: false,
+                piecemeal: false,
             },
             names: names.clone(),
         };
@@ -459,6 +472,7 @@ impl<'a> Finder<'a> {
         let offered = self.offer(names, node, rule.level, rule.title.into(), rule.reason);
         if let Some(offered) = offered {
             offered.command = rule.command;
+            offered.item.piecemeal = rule.piecemeal;
         }
     }
 

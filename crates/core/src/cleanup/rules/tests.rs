@@ -65,7 +65,7 @@ fn offers_with(home: &Home, entries: &[(&str, u64)], env: Env<'_>) -> Vec<String
         .iter()
         .map(|s| {
             assert!(s.reason.chars().count() < 60, "{}", s.reason);
-            assert_eq!(advice.level(&s.names), Some(s.level));
+            assert_eq!(advice.suggestion(&s.names), Some(s));
             format!("{:?} {}", s.level, s.names.join("\\"))
         })
         .collect();
@@ -312,6 +312,8 @@ fn totals_per_level() {
     let first = &advice.suggestions[0];
     assert_eq!(first.names, ["AppData", "Local", "D3DSCache"]);
     assert_eq!(first.item.path, home.folders.local.join("D3DSCache"));
+    // The graphics driver always has some of it open, but not of the dumps.
+    assert!(first.item.piecemeal && !advice.suggestions[1].item.piecemeal);
 
     // What was moved is not offered again, and counts no more.
     let names = |path: &str| path.split('\\').map(str::to_owned).collect::<Vec<_>>();

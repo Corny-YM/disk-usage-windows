@@ -31,6 +31,34 @@ pub fn reveal(folder: &Path, items: &[impl AsRef<Path>]) -> io::Result<()> {
     unsafe { SHOpenFolderAndSelectItems(folder.0, Some(&ids), 0) }.map_err(io_error)
 }
 
+/// Open `folder` itself in Explorer. Not for the UI thread either.
+pub fn open_folder(folder: &Path) -> io::Result<()> {
+    // Windows would run a program given in its place.
+    if !folder.is_dir() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let _com = Com::new()?;
+    let name = wide(plain(folder).as_os_str());
+    // SAFETY: both strings are null-terminated and outlive the call.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            // Only folders know this verb.
+            w!("explore"),
+            PCWSTR(name.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // Documented: anything over 32 is success.
+    if result.0 as usize > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// Show the Recycle Bin in Explorer. Not for the UI thread either.
 pub fn open_recycle_bin() -> io::Result<()> {
     let _com = Com::new()?;

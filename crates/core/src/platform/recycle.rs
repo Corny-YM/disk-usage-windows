@@ -1,4 +1,4 @@
-//! The Recycle Bin. The only way this app parts with anything.
+//! The Recycle Bin. The only way this app parts with anything of the user's.
 
 use std::ffi::c_void;
 use std::io;
@@ -14,8 +14,8 @@ use windows::Win32::UI::Shell::{
     COPYENGINE_E_ACCESS_DENIED_SRC, COPYENGINE_E_PATH_NOT_FOUND_SRC,
     COPYENGINE_E_RECYCLE_BIN_NOT_FOUND, COPYENGINE_E_RECYCLE_FORCE_NUKE,
     COPYENGINE_E_RECYCLE_PATH_TOO_LONG, COPYENGINE_E_RECYCLE_SIZE_TOO_BIG,
-    COPYENGINE_E_SHARING_VIOLATION_DEST, COPYENGINE_E_SHARING_VIOLATION_SRC, SHQUERYRBINFO,
-    SHQueryRecycleBinW,
+    COPYENGINE_E_SHARING_VIOLATION_DEST, COPYENGINE_E_SHARING_VIOLATION_SRC, SHERB_NOCONFIRMATION,
+    SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW,
 };
 use windows::core::{HRESULT, PCWSTR};
 
@@ -106,15 +106,53 @@ pub fn recycle_bin(volume_root: &Path) -> RecycleBin {
 
 fn used(volume_root: &Path) -> Option<u64> {
     let root = wide(volume_root.as_os_str());
+    // SAFETY: `root` is null-terminated and outlives the call.
+    unsafe { query(PCWSTR(root.as_ptr())) }.map(|contents| contents.size)
+}
+
+/// What lies in the bins of all drives together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BinContents {
+    /// Deleted things; a folder with everything in it is one.
+    pub items: u64,
+    pub size: u64,
+}
+
+/// `None` when Windows would not say. May take a while.
+pub fn bin_contents() -> Option<BinContents> {
+    // SAFETY: null is documented to mean every drive.
+    unsafe { query(PCWSTR::null()) }
+}
+
+/// Delete everything in the user's Recycle Bins, on all drives, for good.
+///
+/// The only thing in this app that cannot be undone. Only for the button that
+/// says so, after the user has confirmed. Windows itself does the deleting; no
+/// path is involved. Slow, and uses COM: not for the UI thread.
+pub fn empty_recycle_bin() -> io::Result<()> {
+    let _com = super::shell::Com::new()?;
+    // The app has asked and shows what comes of it.
+    let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+    // SAFETY: null is documented to mean every drive, and no window.
+    unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), flags) }.map_err(super::io_error)
+}
+
+/// # Safety
+///
+/// `root` is null or null-terminated.
+unsafe fn query(root: PCWSTR) -> Option<BinContents> {
     let mut info = SHQUERYRBINFO {
         cbSize: size_of::<SHQUERYRBINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: `root` is null-terminated, `info` tells its own size.
-    unsafe { SHQueryRecycleBinW(PCWSTR(root.as_ptr()), &mut info) }.ok()?;
-    // The structure is packed, so copy the field out.
-    let size = info.i64Size;
-    u64::try_from(size).ok()
+    // SAFETY: the caller vouches for `root`; `info` tells its own size.
+    unsafe { SHQueryRecycleBinW(root, &mut info) }.ok()?;
+    // The structure is packed, so copy the fields out.
+    let (items, size) = (info.i64NumItems, info.i64Size);
+    Some(BinContents {
+        items: u64::try_from(items).ok()?,
+        size: u64::try_from(size).ok()?,
+    })
 }
 
 /// `{8a3f…}` out of `\\?\Volume{8a3f…}\`.
@@ -176,6 +214,9 @@ mod tests {
         let system = std::env::var("SystemDrive").unwrap() + r"\";
         assert_eq!(volume_id(Path::new(&system)).unwrap().len(), 38);
         assert_eq!(volume_id(Path::new(r"C:\Windows\")), None);
-        assert!(recycle_bin(Path::new(&system)).used.is_some());
+        let used = recycle_bin(Path::new(&system)).used;
+        assert!(used.is_some());
+        // All drives together. Other tests come and go, so no exact numbers.
+        assert!(bin_contents().is_some());
     }
 }
