@@ -74,10 +74,12 @@ Spec: `04-don-dep.md`, `05-xoa-an-toan.md`, `06-lich-quet.md`
 - [x] `platform::recycle`, xử lý quá lớn và đang được dùng
 - [x] Màn Dọn dẹp, hộp xác nhận, hộp kết quả
 - [x] Nút chuyển vào Thùng rác ở màn Duyệt
-- [ ] `platform::schedule` và `--background-scan`
+- [x] `platform::schedule` và `--background-scan`
 - [x] Màn Lịch tự quét
 
-**Xong khi:** có test chứng minh từng loại dữ liệu được bảo vệ không thể vào Thùng rác, và (người dùng) đặt lịch vài phút sau, đóng app, thấy lần quét mới trong lịch sử mà không có cửa sổ nào bật lên.
+**Đang chờ người dùng dùng thử bản hoàn chỉnh (`target\release\DiskUsage.exe`) rồi mới sang M5.**
+
+**Xong khi:** (đã đạt) có test chứng minh từng loại dữ liệu được bảo vệ không thể vào Thùng rác, và (người dùng, còn chờ) đặt lịch vài phút sau, đóng app, thấy lần quét mới trong lịch sử mà không có cửa sổ nào bật lên.
 
 ## M5. Phát hành
 
