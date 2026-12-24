@@ -27,7 +27,9 @@ pub enum RecycleError {
     InUse(Vec<String>), // program names, may be empty
     NoRecycleBin,       // network share, some removable drives
     Gone,               // missing or changed since the scan
-    Protected,
+    Fresh,              // in Temp and changed in the last 24 hours
+    Protected(Shield),  // says what is protected, and whether inside
+    Denied,
     Other(String),
 }
 ```
@@ -48,7 +50,9 @@ COM chạy trên luồng nền riêng, không phải luồng giao diện.
 
 Sức chứa Thùng rác từng ổ nằm trong registry, dưới `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{GUID}`, giá trị `MaxCapacity` tính bằng MB. Đây là chi tiết không được Microsoft cam kết, nên chỉ dùng để **báo trước**. Quyết định cuối vẫn là kết quả của lần chuyển thật.
 
-Cũng ở đó, `NukeOnDelete = 1` nghĩa là người dùng đã tắt Thùng rác cho ổ này. Gặp giá trị này thì coi như ổ không có Thùng rác. Kiểm tra bằng tay xem `trash` xử lý thế nào khi bật tuỳ chọn đó và ghi lại ở đây.
+Cũng ở đó, `NukeOnDelete = 1` nghĩa là người dùng đã tắt Thùng rác cho ổ này. Gặp giá trị này thì coi như ổ không có Thùng rác. App xem giá trị này trước và không gọi `trash` khi nó bật. **Chưa thử trên máy thật:** muốn thử phải đổi cài đặt Thùng rác của người dùng.
+
+Thư mục có file đang mở bên trong trả về `COPYENGINE_E_SHARING_VIOLATION_DEST`, không phải `..._SRC`. Cả hai đều là "đang được dùng".
 
 ### Tìm chương trình đang giữ file
 

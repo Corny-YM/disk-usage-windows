@@ -23,7 +23,7 @@ Phân vân giữa hai mức thì chọn mức thận trọng hơn. Mục dưới
 | `Local\D3DSCache` | Cache đổ bóng DirectX | Ứng dụng và game tự tạo lại |
 | `Local\NVIDIA\DXCache`, `Local\NVIDIA\GLCache` | Cache đổ bóng NVIDIA | Ứng dụng và game tự tạo lại |
 
-Với `Local\Temp`: xét `LastWriteTime` mới nhất của mọi thứ bên trong mục, không chỉ của chính thư mục đó. Kiểm tra lại ngay trước khi chuyển.
+Với `Local\Temp`: xét thời điểm ghi **hoặc tạo**, lấy cái muộn hơn, của mọi thứ bên trong mục, không chỉ của chính thư mục đó. File giải nén hay chép vào có thể mang giờ ghi cũ dù vừa xuất hiện. Kiểm tra lại ngay trước khi chuyển.
 
 ### Rebuildable, đường dẫn cố định
 
@@ -39,20 +39,27 @@ Với `Local\Temp`: xét `LastWriteTime` mới nhất của mọi thứ bên tro
 | `~\.gradle\caches` | Cache Gradle | Gradle tải lại khi build |
 | `~\.m2\repository` | Kho Maven | Maven tải lại; gói tự cài bằng mvn install sẽ mất |
 | `~\go\pkg\mod`, `Local\go-build` | Cache Go | go tải và build lại |
-| `Local\ms-playwright` | Trình duyệt của Playwright | playwright install tải lại |
+| `Local\ms-playwright\<tên>-<số>` | Trình duyệt của Playwright | playwright install tải lại |
+
+Chỉ lấy các thư mục trình duyệt như `chromium-1255`. `ms-playwright\daemon` cất phiên đăng nhập nên không đụng tới.
+
+Cache có thể đã được dời bằng biến môi trường:
+
+- Biến trỏ thẳng vào thư mục cache (`NUGET_PACKAGES`, `npm_config_cache`, `YARN_CACHE_FOLDER`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`, `GOCACHE`, `GOMODCACHE`): gợi ý ở mức `Review`, vì không chắc trong đó chỉ có cache. Nơi mặc định vẫn ở mức `Rebuildable`.
+- Biến trỏ vào nhà của công cụ (`CARGO_HOME`, `GRADLE_USER_HOME`, `PNPM_HOME`, `GOPATH`, `HF_HOME`, `HF_HUB_CACHE`, `OLLAMA_MODELS`, `ANDROID_USER_HOME`, `ANDROID_AVD_HOME`): giữ nguyên mức, chỉ lấy đúng thư mục con chứa cache.
 
 ### Rebuildable, theo dự án
 
-Chỉ gợi ý khi file đánh dấu nằm ngay cạnh thư mục đó.
+Chỉ gợi ý khi file đánh dấu nằm ngay cạnh thư mục đó. Bỏ qua AppData, thư mục hệ thống và mọi thư mục tên bắt đầu bằng dấu chấm: ứng dụng và tiện ích đã cài cũng mang theo `node_modules` có `package.json`, xoá đi là hỏng.
 
 | Thư mục | File đánh dấu | Tên hiển thị |
 |---|---|---|
 | `bin`, `obj` | `*.csproj`, `*.fsproj`, `*.vbproj` | bin và obj của .NET |
-| `node_modules` | `package.json` | node_modules |
+| `node_modules` | `package.json`, và có file khoá (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`...) hoặc `.git` ở đó hay thư mục trên, không tính thư mục người dùng và gốc ổ | node_modules |
 | `target` | `Cargo.toml` | target của Rust |
 | `target` | `pom.xml` | target của Maven |
 | `build`, `.gradle` | `build.gradle`, `build.gradle.kts` | Thư mục build của Gradle |
-| `.venv`, `venv` | `pyproject.toml`, `requirements.txt` | Môi trường ảo Python |
+| `.venv`, `venv` có `pyvenv.cfg` bên trong | `pyproject.toml`, `requirements.txt` | Môi trường ảo Python |
 | `.next`, `.turbo`, `.nuxt` | `package.json` | Cache build web |
 
 Không tìm tiếp bên trong thư mục đã khớp. Một `node_modules` không được sinh thêm hàng trăm gợi ý con.
@@ -63,8 +70,8 @@ Không tìm tiếp bên trong thư mục đã khớp. Một `node_modules` khôn
 |---|---|---|
 | `Local\Docker\wsl` | Ổ đĩa ảo Docker | Mất mọi image và container; nên dùng docker system prune |
 | `~\.ollama\models` | Mô hình Ollama | Tải lại rất lâu |
-| `~\.lmstudio\models`, `~\.cache\lm-studio` | Mô hình LM Studio | Tải lại rất lâu |
-| `~\.cache\huggingface` | Mô hình Hugging Face | Tải lại rất lâu |
+| `~\.lmstudio\models`, `~\.cache\lm-studio\models` | Mô hình LM Studio | Tải lại rất lâu |
+| `~\.cache\huggingface\hub` (mã đăng nhập `token` nằm ngay cạnh nên không lấy cả thư mục) | Mô hình Hugging Face | Tải lại rất lâu |
 | `~\.android\avd` | Máy ảo Android | Mất app và dữ liệu trong máy ảo |
 | `Roaming\Apple Computer\MobileSync\Backup`, `~\Apple\MobileSync\Backup` | Bản sao lưu iPhone, iPad | Kiểm tra đã có bản sao lưu khác chưa |
 | File `.exe .msi .msix .iso .zip .7z .rar` ngay trong Downloads | Tên file | Thường không cần nữa sau khi đã cài hoặc giải nén |
@@ -75,13 +82,14 @@ Không gợi ý và không cho chuyển vào Thùng rác, ở **mọi** màn hì
 
 | Loại | Nhận biết |
 |---|---|
-| Hồ sơ trình duyệt | `Local\Google\Chrome`, `Local\Microsoft\Edge`, `Local\BraveSoftware`, `Local\Vivaldi`, `Roaming\Opera Software`, `Local\Opera Software`, `Roaming\Mozilla`, `Local\Mozilla`, các gói Arc trong `Local\Packages` |
+| Hồ sơ trình duyệt | `Local\Google\Chrome`, `Local\Microsoft\Edge`, `Local\BraveSoftware`, `Local\Vivaldi`, `Roaming\Opera Software`, `Local\Opera Software`, `Roaming\Mozilla`, `Local\Mozilla`, `Local\Chromium`, `Local\CocCoc`, các gói Arc trong `Local\Packages`; thư mục có `cookies.sqlite` hoặc `key4.db` kiểu Firefox |
 | Dữ liệu web nhúng | Mọi thư mục `EBWebView`; thư mục có `Local Storage` hoặc `Network\Cookies` kiểu Chromium |
-| Ổ ảo WSL | `ext4.vhdx` trong `Local\Packages` hoặc `Local\wsl` |
-| Khoá và đăng nhập | `~\.ssh`, `~\.gnupg`, `~\.aws`, `~\.azure`, `~\.kube`, `Roaming\Microsoft\Credentials`, `Roaming\Microsoft\Protect`, `Local\Microsoft\Credentials`, `Local\Microsoft\Vault` |
-| Hồ sơ Windows | `NTUSER.DAT*`, `Local\Microsoft\Windows` |
-| Hệ thống | `Windows`, `Program Files`, `Program Files (x86)`, `ProgramData`, `System Volume Information`, `$Recycle.Bin`, `pagefile.sys`, `hiberfil.sys`, `swapfile.sys` ở gốc ổ |
-| Gốc | Gốc ổ đĩa, thư mục người dùng, `AppData`, `Local`, `Roaming`, `LocalLow`, Desktop, Documents, Pictures, Downloads (chính thư mục đó) |
+| Ổ ảo WSL | Mọi `ext4.vhdx`, trừ trong `Local\Docker` |
+| Khoá và đăng nhập | `~\.ssh`, `~\.gnupg`, `~\.aws`, `~\.azure`, `~\.kube`, `~\.docker`, `~\.config\gcloud`; `Credentials`, `Protect`, `Vault` trong cả `Local\Microsoft` và `Roaming\Microsoft` |
+| Hồ sơ Windows | `NTUSER.DAT*` ở mọi nơi, `Local\Microsoft\Windows`, thư mục của người dùng khác |
+| Hệ thống | `Windows`, `Program Files`, `Program Files (x86)`, `ProgramData`, `System Volume Information`, `$Recycle.Bin`, `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, `Recovery`, `$WinREAgent`, `$SysReset`, `Boot`, `EFI`, `bootmgr`, `Config.Msi` ở gốc ổ |
+| Gốc | Gốc ổ đĩa, thư mục người dùng, `AppData`, `Local`, `Roaming`, `LocalLow`, Desktop, Documents, Pictures, Music, Videos, Downloads, OneDrive (chính thư mục đó) |
+| Không rõ bên trong | Junction, liên kết và thư mục chỉ có trên mây |
 | Dữ liệu của app này | `Local\DiskUsage` |
 
 Quy tắc áp dụng cho đường dẫn P:
@@ -106,4 +114,4 @@ Bảo vệ thắng mọi quy tắc gợi ý.
 
 ## Nguồn của các đường dẫn
 
-Danh sách này soạn từ kiến thức chung về từng công cụ. Trước khi viết mỗi quy tắc, kiểm tra lại bằng tài liệu của công cụ đó hoặc trên máy thật, và ghi nguồn trong comment.
+Đã kiểm tra bằng tài liệu của từng công cụ hoặc trên máy thật (24/12/2026); nguồn ghi trong comment ở `cleanup/rules.rs`. Riêng đường dẫn của LM Studio chỉ thấy trong hướng dẫn của bên thứ ba. Thêm quy tắc mới thì cũng làm như vậy.

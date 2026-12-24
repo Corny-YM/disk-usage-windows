@@ -8,6 +8,7 @@ use std::ops::ControlFlow;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, HANDLE, NO_ERROR, SetLastError,
@@ -51,6 +52,9 @@ pub struct Entry {
     pub allocated: u64,
     /// The same for every hard link of a file. Zero when unknown.
     pub file_id: u64,
+    /// When it was last written or put here, whichever is later: unpacked and
+    /// copied files keep an old write time. `None` when unknown.
+    pub touched: Option<SystemTime>,
 }
 
 thread_local! {
@@ -137,6 +141,7 @@ struct Record {
     ea_size: u32,
     allocated: u64,
     file_id: u64,
+    touched: i64,
 }
 
 impl Record {
@@ -154,7 +159,7 @@ impl Record {
         // SAFETY: the buffer is 8-byte aligned, so is `offset`, and every field
         // before `FileName` was checked to be inside it. Fields are read one by
         // one because the struct's padding may reach past the end.
-        let (next, attributes, name_bytes, ea_size, allocated, file_id) = unsafe {
+        let (next, attributes, name_bytes, ea_size, allocated, file_id, touched) = unsafe {
             (
                 (*info).NextEntryOffset as usize,
                 (*info).FileAttributes,
@@ -162,6 +167,7 @@ impl Record {
                 (*info).EaSize,
                 (*info).AllocationSize,
                 (*info).FileId,
+                (*info).LastWriteTime.max((*info).CreationTime),
             )
         };
         if offset + NAME + name_bytes > len {
@@ -178,6 +184,7 @@ impl Record {
             ea_size,
             allocated: allocated.max(0) as u64,
             file_id: file_id as u64,
+            touched,
         };
         Ok((record, next))
     }
@@ -218,8 +225,16 @@ impl Record {
             kind,
             allocated,
             file_id: self.file_id,
+            touched: from_filetime(self.touched),
         }
     }
+}
+
+/// Windows counts tenths of a microsecond since 1601.
+fn from_filetime(ticks: i64) -> Option<SystemTime> {
+    const TO_1970: i64 = 116_444_736_000_000_000;
+    let ticks = u64::try_from(ticks.checked_sub(TO_1970)?).ok()?;
+    UNIX_EPOCH.checked_add(Duration::from_nanos(ticks.checked_mul(100)?))
 }
 
 fn compressed_size(path: &Path) -> Option<u64> {
@@ -263,6 +278,7 @@ pub fn list_dir_portable(
             kind,
             allocated,
             file_id: 0,
+            touched: meta.modified().ok().max(meta.created().ok()),
         };
         if each(entry).is_break() {
             break;

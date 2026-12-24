@@ -7,7 +7,10 @@ use std::path::PathBuf;
 
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
-    FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_RoamingAppData,
+    FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
+    FOLDERID_LocalAppDataLow, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile,
+    FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData,
+    FOLDERID_SkyDrive, FOLDERID_UserProfiles, FOLDERID_Videos, FOLDERID_Windows,
     KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath,
 };
 use windows::core::GUID;
@@ -20,14 +23,42 @@ pub struct KnownFolders {
     pub local: PathBuf,
     pub roaming: PathBuf,
     pub downloads: PathBuf,
+    /// Desktop, Documents and the like, OneDrive, LocalLow.
+    pub personal: Vec<PathBuf>,
+    /// Windows itself and installed programs.
+    pub system: Vec<PathBuf>,
+    /// Usually `C:\Users`.
+    pub profiles: PathBuf,
 }
 
 pub fn known_folders() -> io::Result<KnownFolders> {
+    let mut personal = [
+        FOLDERID_Desktop,
+        FOLDERID_Documents,
+        FOLDERID_Pictures,
+        FOLDERID_Music,
+        FOLDERID_Videos,
+        FOLDERID_LocalAppDataLow,
+    ]
+    .iter()
+    .map(known_folder)
+    .collect::<io::Result<Vec<_>>>()?;
+    // Not everyone has it.
+    personal.extend(known_folder(&FOLDERID_SkyDrive).ok());
+    let system = [
+        FOLDERID_Windows,
+        FOLDERID_ProgramFiles,
+        FOLDERID_ProgramFilesX86,
+        FOLDERID_ProgramData,
+    ];
     Ok(KnownFolders {
         profile: known_folder(&FOLDERID_Profile)?,
         local: known_folder(&FOLDERID_LocalAppData)?,
         roaming: known_folder(&FOLDERID_RoamingAppData)?,
         downloads: known_folder(&FOLDERID_Downloads)?,
+        personal,
+        system: system.iter().map(known_folder).collect::<io::Result<_>>()?,
+        profiles: known_folder(&FOLDERID_UserProfiles)?,
     })
 }
 
@@ -52,5 +83,8 @@ mod tests {
         assert!(folders.local.is_absolute());
         assert!(folders.roaming.is_absolute());
         assert!(folders.downloads.is_absolute());
+        assert!(folders.profile.starts_with(&folders.profiles));
+        assert!(folders.system.iter().all(|path| path.is_dir()));
+        assert!(folders.personal.len() >= 6);
     }
 }

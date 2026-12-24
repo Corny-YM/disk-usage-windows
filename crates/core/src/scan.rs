@@ -129,7 +129,7 @@ pub fn scan(root: &Path, progress: &Progress) -> Result<Scan, ScanError> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Lister {
+pub(crate) enum Lister {
     /// Whole batches with sizes and ids. `links` when ids are known unique.
     Batch {
         links: bool,
@@ -140,7 +140,7 @@ enum Lister {
 }
 
 impl Lister {
-    fn for_path(root: &Path) -> Self {
+    pub(crate) fn for_path(root: &Path) -> Self {
         match platform::volume_of(root) {
             Ok(v) if v.kind == platform::DriveKind::Network => {
                 Self::Portable { cluster: v.cluster }
@@ -153,7 +153,11 @@ impl Lister {
         }
     }
 
-    fn list(self, path: &Path, each: impl FnMut(Entry) -> ControlFlow<()>) -> io::Result<()> {
+    pub(crate) fn list(
+        self,
+        path: &Path,
+        each: impl FnMut(Entry) -> ControlFlow<()>,
+    ) -> io::Result<()> {
         match self {
             Self::Batch { .. } => platform::list_dir(path, each),
             Self::Portable { cluster } => platform::list_dir_portable(path, cluster, each),

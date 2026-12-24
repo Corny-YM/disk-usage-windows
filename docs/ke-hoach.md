@@ -69,9 +69,9 @@ Spec: `07-giao-dien.md`. Làm theo thứ tự, mở app xem sau mỗi màn.
 
 Spec: `04-don-dep.md`, `05-xoa-an-toan.md`, `06-lich-quet.md`
 
-- [ ] `cleanup::protection` cùng test, làm trước mọi thứ khác
-- [ ] `cleanup::rules` cùng test cho từng quy tắc
-- [ ] `platform::recycle`, xử lý quá lớn và đang được dùng
+- [x] `cleanup::protection` cùng test, làm trước mọi thứ khác
+- [x] `cleanup::rules` cùng test cho từng quy tắc
+- [x] `platform::recycle`, xử lý quá lớn và đang được dùng
 - [ ] Màn Dọn dẹp, hộp xác nhận, hộp kết quả
 - [ ] Nút chuyển vào Thùng rác ở màn Duyệt
 - [ ] `platform::schedule` và `--background-scan`

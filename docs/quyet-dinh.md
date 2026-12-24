@@ -36,6 +36,10 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Bản dev không có thông tin gỡ lỗi của thư viện ngoài (24/12/2026, M3).** File `.pdb` trước đó nặng hơn 500 MB và mỗi lần liên kết mất hơn một phút. Mã của dự án vẫn gỡ lỗi được như thường.
 
+**Quy tắc dọn dẹp hẹp hơn dự kiến ban đầu (24/12/2026, M4).** Khi đối chiếu tài liệu, vài thư mục hoá ra chứa cả đăng nhập (`ms-playwright\daemon`, `huggingface\token`), và ứng dụng đã cài cũng mang `node_modules`. Quy tắc chỉ lấy phần chắc chắn là cache; chi tiết trong `04-don-dep.md`. Danh sách được bảo vệ chỉ thêm, không bớt.
+
+**Mở lịch sử có thử lại trong 5 giây (24/12/2026, M4).** Lần chuyển SQLite sang WAL không theo `busy_timeout`, nên app và lần quét nền mở cùng lúc có thể gặp "database is locked".
+
 ## Còn mở
 
 | Câu hỏi | Chốt lúc nào |
@@ -54,8 +58,7 @@ Ghi tên, phiên bản và lý do mỗi khi thêm.
 | `rusqlite` 0.44 với `bundled` | Lịch sử quét. SQLite nằm luôn trong file `.exe` |
 | `serde` 1, `serde_json` 1 | Đọc ghi `settings.json` |
 | `chrono` 0.4, chỉ bật `clock` | Giờ địa phương để hiện ngày và gộp biểu đồ theo ngày |
+| `trash` 5.4.2 | Chuyển vào Thùng rác, không bao giờ xoá hẳn |
 | `tempfile` 3 (chỉ cho test) | Thư mục tạm tự xoá sau mỗi test |
-
-Dự kiến thêm: `trash` từ 5.4.2 (Thùng rác).
 
 `trash` phải từ 5.4.2: mã nguồn bản này dùng `ITransferSource::RecycleItem`, từ chối mục không vào được Thùng rác. Cách làm thông thường qua `IFileOperation::DeleteItem` có thể xoá vĩnh viễn. Trước khi nâng cấp, đọc lại `src/windows.rs` để chắc hành vi này còn nguyên.

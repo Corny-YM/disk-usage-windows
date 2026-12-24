@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -95,6 +95,25 @@ pub struct Store {
     db: Connection,
 }
 
+/// How long to wait for another process that is writing.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// SQLite does not wait by itself when two processes make this switch at once.
+fn switch_to_wal(db: &Connection) -> rusqlite::Result<()> {
+    let start = Instant::now();
+    loop {
+        match db.pragma_update(None, "journal_mode", "WAL") {
+            Err(e)
+                if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && start.elapsed() < PATIENCE =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
+}
+
 impl Store {
     pub fn open(data_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(data_dir).context("Không tạo được thư mục dữ liệu")?;
@@ -104,8 +123,8 @@ impl Store {
     fn prepare(data_dir: &Path) -> Result<Self> {
         let mut db = Connection::open(data_dir.join(FILE))?;
         // The app and a scheduled scan may write at the same moment.
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.pragma_update(None, "journal_mode", "WAL")?;
+        db.busy_timeout(PATIENCE)?;
+        switch_to_wal(&db)?;
         db.pragma_update(None, "foreign_keys", true)?;
         // Immediate: only one process creates the tables, the other waits.
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -428,6 +447,13 @@ mod tests {
 
     #[test]
     fn two_processes_can_open_a_new_history_together() {
+        // The unlucky moment is short, so try it many times.
+        for _ in 0..15 {
+            open_together();
+        }
+    }
+
+    fn open_together() {
         let tmp = tempfile::tempdir().unwrap();
         std::thread::scope(|s| {
             for i in 0..4 {

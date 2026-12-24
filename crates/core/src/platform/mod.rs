@@ -3,7 +3,9 @@
 
 mod dir;
 mod folders;
+mod in_use;
 mod lock;
+mod recycle;
 mod shell;
 mod volumes;
 
@@ -14,7 +16,10 @@ use std::path::{Path, PathBuf};
 
 pub use dir::{Entry, EntryKind, list_dir, list_dir_portable};
 pub use folders::{KnownFolders, known_folders};
+pub use in_use::programs_using;
 pub use lock::ScanLock;
+pub use recycle::{RecycleBin, recycle_bin};
+pub(crate) use recycle::{RecycleFailure, recycle};
 pub use shell::{animations_enabled, reveal};
 pub use volumes::{DriveKind, Volume, volume_of, volumes};
 
