@@ -178,13 +178,14 @@ fn title_bar(p: &Palette, window: &Window) -> impl IntoElement {
             .flex()
             .items_center()
             .justify_center()
+            .flex_none()
             .w(px(46.))
             .h_full()
             .window_control_area(area)
             .hover(move |s| s.bg(bg))
             .child(ui::line_icon(d, 24., 1., p.ink).group_hover(id, move |s| s.text_color(fg)))
     };
-    TitleBar::new()
+    let bar = TitleBar::new()
         .window_controls(false)
         .h(px(TITLE))
         .pl(px(18.))
@@ -199,15 +200,21 @@ fn title_bar(p: &Palette, window: &Window) -> impl IntoElement {
                 .gap(px(10.))
                 .text_size(px(12.))
                 .child(ui::app_mark(p))
-                .child(div().flex_1().child("Disk Usage"))
-                .child(control("minimize", glyph::MINIMIZE, WindowControlArea::Min))
-                .child(control("maximize", zoom, WindowControlArea::Max))
-                .child(control(
-                    "close",
-                    glyph::CLOSE_WINDOW,
-                    WindowControlArea::Close,
-                )),
-        )
+                .child("Disk Usage"),
+        );
+    // The buttons sit beside the bar, not in it: all of the bar is for moving
+    // the window, and gpui takes the first area it finds under the mouse.
+    div()
+        .flex()
+        .h(px(TITLE))
+        .child(div().flex_1().min_w_0().child(bar))
+        .child(control("minimize", glyph::MINIMIZE, WindowControlArea::Min))
+        .child(control("maximize", zoom, WindowControlArea::Max))
+        .child(control(
+            "close",
+            glyph::CLOSE_WINDOW,
+            WindowControlArea::Close,
+        ))
 }
 
 fn notice(text: String, p: &Palette, cx: &mut Context<DiskUsage>) -> Div {
