@@ -1,39 +1,37 @@
 # Disk Usage cho Windows
 
-Xem thư mục nào chiếm ổ đĩa, thư mục nào đang phình ra và dọn những thứ an toàn.
+Xem thư mục nào chiếm ổ đĩa, thư mục nào đang phình ra và dọn những thứ an toàn. Dành cho Windows 10 22H2 và Windows 11 (x64).
 
-Hiện mới là bộ khởi tạo: có specs, thiết kế, kế hoạch và một cửa sổ kiểm tra nền tảng. Chưa có tính năng nào.
+> **Lấy ý tưởng từ [hudy9x/disk-usage](https://github.com/hudy9x/disk-usage) của [@hudy9x](https://github.com/hudy9x).**
+> App gốc chỉ hỗ trợ macOS. Repo này làm một app tương tự cho Windows, viết mới chứ không phải fork. Dùng Mac thì hãy tải app gốc. Chi tiết ở phần [Nguồn tham khảo](#nguồn-tham-khảo).
+
+App đang được phát triển: các màn hình chính đã có và đang dùng thử, chưa có bản phát hành. Tiến độ nằm ở [docs/ke-hoach.md](docs/ke-hoach.md).
+
+## Tính năng
+
+- **Ổ đĩa:** còn trống bao nhiêu, thư mục nào chiếm nhiều chỗ nhất.
+- **Duyệt:** đi từng cấp thư mục, mở trong Explorer hoặc chuyển vào Thùng rác.
+- **Thay đổi:** so sánh các lần quét để thấy thư mục nào tăng, giảm.
+- **Dọn dẹp:** gợi ý thứ dọn được. App chỉ chuyển vào Thùng rác, không xoá vĩnh viễn.
+- **Lịch tự quét:** quét theo giờ đã đặt, kể cả khi app đang đóng.
+
+App không cần quyền quản trị và không gửi gì ra mạng.
 
 ## Chuẩn bị máy Windows
 
 1. Cài [Rust qua rustup](https://rustup.rs). Phiên bản 1.100.1 được ghim trong `rust-toolchain.toml` và rustup tự tải.
 2. Cài Visual Studio Build Tools, chọn mục **Desktop development with C++** (có kèm Windows SDK).
-3. Cài [Git](https://git-scm.com/download/win) và Claude Code.
+3. Cài [Git](https://git-scm.com/download/win).
 
-## Bắt đầu
-
-Giải nén, mở terminal trong thư mục này:
+## Chạy từ mã nguồn
 
 ```
-git init
-git add .
-git commit -m "Khởi tạo dự án"
-cargo run -p diskusage-app
+git clone https://github.com/Corny-YM/disk-usage-windows.git
+cd disk-usage-windows
+cargo run --release -p diskusage-app
 ```
 
-Lần build đầu lâu vì phải biên dịch gpui. Khi cửa sổ "Kiểm tra nền tảng" hiện lên, thử:
-
-- Gõ tiếng Việt bằng Unikey hoặc bộ gõ có sẵn, xem dòng "App nhận được" có đúng không.
-- Đổi tỉ lệ màn hình sang 125% và 150%, xem chữ có rõ không.
-- Thu nhỏ, phóng to, kéo và ghép cửa sổ vào cạnh màn hình.
-
-Sau đó mở Claude Code tại thư mục này và gõ:
-
-```
-/lam-moc M0
-```
-
-Claude đọc kế hoạch, làm các việc của mốc, tự kiểm tra rồi báo những gì bạn cần thử tay. Khi ổn, chuyển sang `/lam-moc M1`, cứ thế tới M5.
+Lần build đầu lâu vì phải biên dịch gpui.
 
 ## Có gì trong này
 
@@ -45,7 +43,7 @@ Claude đọc kế hoạch, làm các việc của mốc, tự kiểm tra rồi 
 | `docs/quyet-dinh.md` | Những điều đã chốt, lý do, và điều còn mở |
 | `docs/design/` | Ảnh 10 màn hình, màu, cỡ chữ, mã nguồn thiết kế |
 | `.claude/skills/` | 6 skill riêng của dự án |
-| `crates/` | Khung code biên dịch được |
+| `crates/` | Mã nguồn: lõi, bản dòng lệnh và giao diện |
 
 ## Skill
 
@@ -62,4 +60,14 @@ Trừ `lam-moc`, Claude tự dùng các skill khi gặp đúng việc.
 
 ## Nguồn tham khảo
 
-Ý tưởng và một phần hình vẽ thiết kế dựa trên [hudy9x/disk-usage](https://github.com/hudy9x/disk-usage), giấy phép MIT. Xem `THIRD_PARTY.md`.
+Dự án này bắt nguồn từ [hudy9x/disk-usage](https://github.com/hudy9x/disk-usage) của [@hudy9x](https://github.com/hudy9x), giấy phép MIT. Cảm ơn tác giả đã chia sẻ mã nguồn.
+
+| | App gốc | Repo này |
+|---|---|---|
+| Hệ điều hành | macOS | Windows |
+| Tác giả | [@hudy9x](https://github.com/hudy9x) | [@Corny-YM](https://github.com/Corny-YM) |
+
+- **Học theo app gốc:** cách chia mức an toàn khi dọn dẹp, cách lưu lịch sử quét, cách so sánh các lần quét và hình thư mục trong thiết kế.
+- **Làm riêng cho Windows:** phần quét ổ đĩa, Thùng rác, lịch qua Task Scheduler, quy tắc dọn dẹp và danh sách dữ liệu được bảo vệ.
+
+Đây không phải bản chính thức của tác giả app gốc. Thông báo giấy phép đầy đủ ở [THIRD_PARTY.md](THIRD_PARTY.md).
