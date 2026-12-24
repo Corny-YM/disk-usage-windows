@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use diskusage_core::cleanup::RecycleError;
-use diskusage_core::platform;
+use diskusage_core::platform::{self, BinContents};
 use diskusage_core::settings::{self, Schedule, Settings};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
@@ -18,6 +18,7 @@ use tempfile::TempDir;
 use crate::app::{DiskUsage, Registrar, Screen};
 use crate::cleaning::{Ability, Stage};
 use crate::dev::folders_of;
+use crate::emptying::{Bin, Emptying};
 use crate::ui::HEARD;
 use crate::{is_reachable, shell, theme};
 
@@ -303,7 +304,7 @@ fn cleaning_without_a_mouse(cx: &mut TestAppContext) {
 
     b.tab_to("recycle");
     b.press("enter");
-    let stage = |app: &DiskUsage| app.dialog.as_ref().map(|d| d.stage);
+    let stage = |app: &DiskUsage| app.dialog.as_ref().map(|d| d.stage.clone());
     assert_eq!(b.read(stage), Some(Stage::Ready));
     // On the harmless button, and Tab stays in the dialog.
     assert!(b.focused("cancel"));
@@ -359,6 +360,109 @@ fn what_is_in_use_can_be_tried_again(cx: &mut TestAppContext) {
     b.press("enter");
     assert!(b.read(kept).is_empty());
     assert!(!dumps.exists());
+}
+
+#[gpui_kit::test]
+fn the_path_opens_and_the_row_ticks(cx: &mut TestAppContext) {
+    let (mut b, local, _tidy) = scanned_user(cx);
+    b.press("ctrl-4");
+    let ticked = |app: &DiskUsage| app.ticked().len();
+    assert_eq!(b.read(ticked), 1);
+    assert!(b.read(|app| app.ticked()[0].changed.is_some()));
+    let click = |b: &mut Bench, id: &'static str, x: f32, y: f32| {
+        b.with(|window, cx| {
+            let options = gpui_kit::test::ClickOptions::new().with_offset(point(px(x), px(y)));
+            window.click_with_options(id, options, cx);
+            window.render_frame(cx);
+        });
+    };
+    click(&mut b, "path-0", 10., 8.);
+    assert_eq!(b.read(|app| app.opened.clone()), [local.join("CrashDumps")]);
+    assert_eq!(b.read(ticked), 1);
+    // Right of the text is still the row.
+    click(&mut b, "ticks", 420., 36.);
+    assert_eq!(b.read(|app| app.opened.len()), 1);
+    assert_eq!(b.read(ticked), 0);
+}
+
+/// What the made-up Recycle Bin holds. Tests run on threads of their own, and
+/// the app reads it from others.
+static BIN: Mutex<BinContents> = Mutex::new(BinContents { items: 0, size: 0 });
+
+#[gpui_kit::test]
+fn the_bin_is_emptied_only_after_a_yes(cx: &mut TestAppContext) {
+    let (mut b, _, _tidy) = scanned_user(cx);
+    let holds = || *BIN.lock().unwrap();
+    *BIN.lock().unwrap() = BinContents { items: 3, size: 9 };
+    b.press("ctrl-4");
+    assert!(!b.shows("empty-bin"));
+    let app = b.app.clone();
+    app.update(b.cx, |app, _| {
+        app.bin = Bin {
+            read: || Some(*BIN.lock().unwrap()),
+            empty: || {
+                *BIN.lock().unwrap() = BinContents::default();
+                Ok(())
+            },
+        };
+    });
+    b.press("ctrl-1 ctrl-4");
+    b.tab_to("empty-bin");
+    b.press("enter");
+    let stage = |app: &DiskUsage| app.dialog.as_ref().map(|d| d.stage.clone());
+    let ready = Stage::Emptying(Emptying::Ready(holds()));
+    assert_eq!(b.read(stage), Some(ready.clone()));
+    // The harmless button has the focus.
+    assert!(b.focused("cancel"));
+    b.press("enter");
+    assert_eq!((b.read(stage), holds().items), (None, 3));
+
+    b.tab_to("empty-bin");
+    b.press("enter");
+    assert_eq!(b.read(stage), Some(ready));
+    b.tab_to("empty");
+    b.press("enter");
+    let Some(Stage::Emptying(Emptying::Done { freed: 9, .. })) = b.read(stage) else {
+        panic!("{:?}", b.read(stage));
+    };
+    assert_eq!(holds().items, 0);
+    b.press("escape");
+    assert!(b.read(stage).is_none() && !b.shows("empty-bin"));
+}
+
+#[gpui_kit::test]
+fn a_cache_in_use_goes_in_part(cx: &mut TestAppContext) {
+    let tmp = user();
+    let cache = tmp.path().join(r"place\AppData\Local\NVIDIA\DXCache");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("open.bin"), vec![1; 2 * MIB]).unwrap();
+    fs::write(cache.join("closed.bin"), vec![1; 20 * MIB]).unwrap();
+    let place = root_of(&tmp.path().join("place"));
+    let _tidy = Tidy(place.clone().into());
+    let mut b = open(tmp, vec![place], cx);
+    b.press("ctrl-r");
+    let before = b.read(|app| app.place().unwrap().overview.as_ref().unwrap().tree.size);
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(cache.join("open.bin"))
+        .unwrap();
+    b.press("ctrl-4 delete tab enter");
+    b.read(|app| {
+        let dialog = app.dialog.as_ref().unwrap();
+        assert_eq!(dialog.stage, Stage::Done);
+        assert!(dialog.kept.is_empty() && !dialog.can_retry());
+        assert_eq!(dialog.partly.len(), 1);
+        assert_eq!(dialog.partly[0].1.left, 2 * MIB as u64);
+        // The crash dumps went too.
+        assert_eq!(dialog.moved_size(), 31 * MIB as u64);
+        let tree = &app.place().unwrap().overview.as_ref().unwrap().tree;
+        assert_eq!(tree.size, before - 31 * MIB as u64);
+        // Too small to offer again.
+        assert!(app.ticked().is_empty());
+    });
+    assert!(cache.join("open.bin").exists() && !cache.join("closed.bin").exists());
+    drop(held);
 }
 
 #[gpui_kit::test]

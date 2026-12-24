@@ -358,6 +358,7 @@ mod tests {
             kept_name(&Kept {
                 names: path.split('\\').map(str::to_owned).collect(),
                 size: 1,
+                changed: None,
                 why,
             })
         };

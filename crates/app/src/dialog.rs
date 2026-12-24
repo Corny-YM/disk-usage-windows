@@ -1,5 +1,7 @@
 //! Asking before anything goes to the Recycle Bin, and what came of it.
 
+use std::sync::atomic::Ordering::Relaxed;
+
 use diskusage_core::cleanup::{Level, RecycleError};
 use diskusage_core::format;
 use gpui_kit::prelude::*;
@@ -10,6 +12,7 @@ use gpui_kit::{
 
 use crate::app::{DiskUsage, NextButton, PreviousButton};
 use crate::cleaning::{Dialog, Stage, Wanted, drive_of};
+use crate::emptying;
 use crate::model;
 use crate::shell::DIALOG;
 use crate::theme::Palette;
@@ -24,10 +27,11 @@ pub fn render(
     window: &Window,
     cx: &mut Context<DiskUsage>,
 ) -> AnyElement {
-    let (heading, body, buttons) = match dialog.stage {
+    let (heading, body, buttons) = match &dialog.stage {
         Stage::Checking | Stage::Ready => confirmation(dialog, p, cx),
-        Stage::Moving(done) => moving(dialog, done, p),
+        Stage::Moving(done) => moving(dialog, *done, p),
         Stage::Done => result(dialog, p, cx),
+        Stage::Emptying(state) => emptying::parts(state, dialog, p, cx),
     };
     let tallest = window.viewport_size().height - px(100.);
     let sheet = div()
@@ -79,7 +83,8 @@ pub fn render(
         .into_any_element()
 }
 
-type Parts = (String, Vec<AnyElement>, Vec<AnyElement>);
+/// Heading, body, buttons.
+pub type Parts = (String, Vec<AnyElement>, Vec<AnyElement>);
 
 fn confirmation(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
     let drive = drive_of(&dialog.root);
@@ -167,7 +172,14 @@ fn confirmation(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Pa
 
 fn moving(dialog: &Dialog, done: usize, p: &Palette) -> Parts {
     let all = dialog.wanted.len();
-    let current = dialog.wanted.get(done).map(|w| w.title.clone());
+    let current = dialog.wanted.get(done);
+    let bytes = dialog.done.load(Relaxed);
+    let part = current.map_or(0., |w| bytes as f32 / w.item.size.max(1) as f32);
+    let title = match current {
+        Some(w) if bytes > 0 => format!("{}, đã chuyển {}", w.title, format::bytes(bytes)),
+        Some(w) => w.title.clone(),
+        None => String::new(),
+    };
     let bar = div()
         .flex_none()
         .h(px(6.))
@@ -177,7 +189,7 @@ fn moving(dialog: &Dialog, done: usize, p: &Palette) -> Parts {
         .child(
             div()
                 .h_full()
-                .w(relative(done as f32 / all.max(1) as f32))
+                .w(relative((done as f32 + part.min(1.)) / all.max(1) as f32))
                 .rounded(px(3.))
                 .bg(p.accent),
         );
@@ -185,9 +197,7 @@ fn moving(dialog: &Dialog, done: usize, p: &Palette) -> Parts {
         "Đang chuyển vào Thùng rác…".into(),
         vec![
             bar.into_any_element(),
-            ui::one_line(current.unwrap_or_default())
-                .text_color(p.muted)
-                .into_any_element(),
+            ui::one_line(title).text_color(p.muted).into_any_element(),
         ],
         Vec::new(),
     )
@@ -207,7 +217,7 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
     } else {
         format!(
             "{} đang nằm trong Thùng rác. Dọn sạch Thùng rác thì {drive} mới trống thêm.",
-            format::bytes(sum(&moved))
+            format::bytes(dialog.moved_size())
         )
     };
     match dialog.kept.len() {
@@ -216,6 +226,7 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
         n => text.push_str(&format!(" {n} mục vẫn ở chỗ cũ.")),
     }
     let mut body = vec![paragraph(text.trim_start().to_owned(), p)];
+    body.extend(partly(dialog, p));
     body.extend(kept(dialog, &drive, true, p, cx));
 
     let mut buttons = Vec::new();
@@ -230,10 +241,10 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
     }
     if !moved.is_empty() {
         buttons.push(
-            ui::button("open-bin", "Mở Thùng rác", Look::Soft, p)
+            ui::button("empty-bin", "Dọn sạch Thùng rác", Look::Soft, p)
                 .flex_1()
                 .h(px(46.))
-                .on_click(cx.listener(|this, _, _, cx| this.show_recycle_bin(cx)))
+                .on_click(cx.listener(|this, _, w, cx| this.ask_to_empty(w, cx)))
                 .into_any_element(),
         );
     }
@@ -248,11 +259,40 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
     (heading, body, buttons)
 }
 
+/// One box per cache that kept some files. Not a failure, so not in red.
+fn partly(dialog: &Dialog, p: &Palette) -> Vec<AnyElement> {
+    let boxes = dialog.partly.iter().filter_map(|(i, moved)| {
+        let title = &dialog.wanted.get(*i)?.title;
+        let (went, left) = (format::bytes(moved.size), format::bytes(moved.left));
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .gap(px(2.))
+                .px(px(16.))
+                .py(px(12.))
+                .rounded(px(14.))
+                .bg(p.warn_bg)
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{title}, đã chuyển {went}")),
+                )
+                .child(div().text_color(p.warn).child(format!(
+                    "Còn {left} được giữ lại vì đang được dùng. Loại cache này luôn như vậy, bạn không cần làm gì."
+                )))
+                .into_any_element(),
+        )
+    });
+    boxes.collect()
+}
+
 fn sum(items: &[&Wanted]) -> u64 {
     items.iter().map(|w| w.item.size).sum()
 }
 
-fn paragraph(text: String, p: &Palette) -> AnyElement {
+pub fn paragraph(text: String, p: &Palette) -> AnyElement {
     div()
         .flex_none()
         .text_color(p.muted)
@@ -332,7 +372,12 @@ fn kept(
                 .rounded(px(14.))
                 .bg(bg)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(note))
-                .child(div().text_color(ink).child(explain(error, &size, drive)))
+                .child(div().text_color(ink).child(explain(
+                    error,
+                    &size,
+                    drive,
+                    wanted.item.piecemeal,
+                )))
                 .children(command.map(|command| command_line(command, p)))
                 .children(explorer),
         )
@@ -378,7 +423,10 @@ fn command_line(command: &'static str, p: &Palette) -> Div {
         )
 }
 
-fn explain(error: &RecycleError, size: &str, drive: &str) -> String {
+/// Programs named in one sentence; more would only bury the point.
+const PROGRAMS: usize = 3;
+
+fn explain(error: &RecycleError, size: &str, drive: &str, piecemeal: bool) -> String {
     match error {
         RecycleError::TooLarge => {
             format!("Thùng rác của {drive} không chứa nổi {size} và app không xoá vĩnh viễn.")
@@ -386,12 +434,18 @@ fn explain(error: &RecycleError, size: &str, drive: &str) -> String {
         RecycleError::BinFull => format!(
             "Thùng rác của {drive} sắp đầy. Chuyển thêm thì Windows xoá hẳn đồ cũ trong đó. Hãy xem và dọn Thùng rác trước."
         ),
-        RecycleError::InUse(names) if !names.is_empty() => format!(
-            "{} đang dùng mục này. Đóng chương trình đó rồi thử lại.",
-            names.join(", ")
-        ),
+        RecycleError::InUse(_) if piecemeal => {
+            "Mọi file trong này đang được dùng. Hãy dọn lại sau khi khởi động lại máy.".into()
+        }
+        RecycleError::InUse(names) if !names.is_empty() => {
+            let mut who = names[..names.len().min(PROGRAMS)].join(", ");
+            if names.len() > PROGRAMS {
+                who.push_str(" và chương trình khác");
+            }
+            format!("{who} đang dùng mục này. Đóng chương trình đó rồi thử lại.")
+        }
         RecycleError::InUse(_) => {
-            "Một chương trình đang dùng mục này. Đóng chương trình đó rồi thử lại.".into()
+            "Windows hoặc một chương trình đang dùng mục này. Hãy thử lại sau.".into()
         }
         other => format!("{other}."),
     }
@@ -403,12 +457,15 @@ mod tests {
 
     #[test]
     fn reasons_say_what_to_do() {
-        let say = |e: RecycleError| explain(&e, "41,2 GB", "ổ C:");
+        let say = |e: RecycleError| explain(&e, "41,2 GB", "ổ C:", false);
         assert_eq!(
             say(RecycleError::TooLarge),
             "Thùng rác của ổ C: không chứa nổi 41,2 GB và app không xoá vĩnh viễn."
         );
         assert!(say(RecycleError::InUse(vec!["a.exe".into()])).starts_with("a.exe đang"));
+        let many = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
+        assert!(say(RecycleError::InUse(many)).starts_with("a, b, c và chương trình khác đang"));
+        assert!(!say(RecycleError::InUse(Vec::new())).contains("Đóng"));
         assert!(say(RecycleError::Fresh).ends_with("24 giờ qua."));
     }
 }

@@ -12,7 +12,7 @@ use diskusage_core::cleanup;
 use diskusage_core::history::Since;
 use diskusage_core::job::{self, JobError};
 use diskusage_core::overview::{self, Comparison, Overview};
-use diskusage_core::platform::{self, KnownFolders, Volume};
+use diskusage_core::platform::{self, BinContents, KnownFolders, Volume};
 use diskusage_core::scan::{Finished, Progress, Scan, ScanError};
 use diskusage_core::settings::{self, Schedule, Settings, WindowPlace};
 use diskusage_core::store::{Snapshot, Store, Trigger};
@@ -23,6 +23,7 @@ use gpui_kit::{
 };
 
 use crate::cleaning::{Clean, Dialog, Offers, Tab};
+use crate::emptying::Bin;
 use crate::model::{self, Offer};
 use crate::schedule::{self, Plan};
 use crate::selection::Selection;
@@ -172,8 +173,14 @@ pub struct DiskUsage {
     pub clean: Clean,
     pub plan: Plan,
     pub dialog: Option<Dialog>,
+    pub(crate) bin: Bin,
+    /// What the Recycle Bins held when last looked at.
+    pub in_bin: Option<BinContents>,
     /// How many dialogs there have been.
     pub(crate) dialogs: u64,
+    /// What would have been opened in Explorer.
+    #[cfg(test)]
+    pub opened: Vec<PathBuf>,
     pub since: Since,
     pub animate: bool,
     pub focus: FocusHandle,
@@ -237,7 +244,11 @@ impl DiskUsage {
             clean: Clean::default(),
             plan: Plan::default(),
             dialog: None,
+            bin: Bin::REAL,
+            in_bin: None,
             dialogs: 0,
+            #[cfg(test)]
+            opened: Vec::new(),
             since: Since::Week,
             animate: platform::animations_enabled(),
             focus: cx.focus_handle(),
@@ -522,6 +533,9 @@ impl DiskUsage {
             _ => &self.focus,
         };
         window.focus(&focus.clone(), cx);
+        if screen == Screen::Clean {
+            self.look_in_bin(cx);
+        }
         cx.notify();
     }
 
@@ -1072,17 +1086,38 @@ impl DiskUsage {
 
     /// Show paths that share one parent folder in Explorer.
     pub fn reveal(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.in_explorer(move || select(&paths), cx);
+    }
+
+    /// Go into a folder in Explorer. A file is shown where it lies.
+    pub fn open_in_explorer(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        // Tests should not leave windows behind.
+        #[cfg(test)]
+        {
+            self.opened.push(path);
+            cx.notify();
+        }
+        #[cfg(not(test))]
+        self.in_explorer(
+            move || {
+                if path.is_dir() {
+                    platform::open_folder(&path).ok()
+                } else {
+                    select(&[path])
+                }
+            },
+            cx,
+        );
+    }
+
+    fn in_explorer(
+        &mut self,
+        show: impl FnOnce() -> Option<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let work = cx.background_spawn(async move {
             // A thread of its own: COM's settings stay with a thread.
-            let shown = std::thread::spawn(move || {
-                let first = paths.first()?;
-                match first.parent() {
-                    Some(folder) => platform::reveal(folder, &paths).ok(),
-                    // A drive has no parent to select it in.
-                    None => platform::reveal(first, &[] as &[PathBuf]).ok(),
-                }
-            });
-            shown.join().ok().flatten()
+            std::thread::spawn(show).join().ok().flatten()
         });
         cx.spawn(async move |this, cx| {
             if work.await.is_some() {
@@ -1098,6 +1133,15 @@ impl DiskUsage {
             .ok();
         })
         .detach();
+    }
+}
+
+fn select(paths: &[PathBuf]) -> Option<()> {
+    let first = paths.first()?;
+    match first.parent() {
+        Some(folder) => platform::reveal(folder, paths).ok(),
+        // A drive has no parent to select it in.
+        None => platform::reveal(first, &[] as &[PathBuf]).ok(),
     }
 }
 

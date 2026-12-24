@@ -24,6 +24,7 @@ mod cleanup;
 mod dev;
 mod dialog;
 mod drive;
+mod emptying;
 mod first_run;
 mod model;
 mod scanning;

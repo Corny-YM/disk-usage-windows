@@ -415,7 +415,7 @@ fn label(app: &DiskUsage, node: &Node, p: &Palette) -> Option<Div> {
     let (text, color) = if let Some(shield) = advice.shield(&names) {
         (format!("{shield}, được bảo vệ"), p.muted)
     } else {
-        let level = advice.level(&names)?;
+        let level = advice.suggestion(&names)?.level;
         let color = match level {
             Level::Safe => p.fall,
             Level::Rebuildable => p.link,

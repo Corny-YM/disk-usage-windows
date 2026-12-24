@@ -4,16 +4,18 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::sync::atomic::AtomicU64;
+use std::time::{Duration, SystemTime};
 
 use diskusage_core::cleanup::{
-    self, Advice, Item, Kept, Level, Protection, RecycleError, Suggestion,
+    self, Advice, Item, Kept, Level, Moved, Protection, RecycleError, Suggestion,
 };
 use diskusage_core::platform::{self, KnownFolders};
 use diskusage_core::tree::{Node, NodeKind};
 use gpui_kit::{AppContext, Context, FocusHandle, ScrollStrategy, UniformListScrollHandle, Window};
 
 use crate::app::{DiskUsage, Place, Screen, present_volume};
+use crate::emptying::Emptying;
 use crate::model;
 
 /// The four folders of the cleanup screen.
@@ -69,7 +71,7 @@ pub struct Wanted {
     pub item: Item,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// Finding out what would stay behind.
     Checking,
@@ -78,6 +80,8 @@ pub enum Stage {
     /// This many are done with.
     Moving(usize),
     Done,
+    /// Another matter: nothing is `wanted` then.
+    Emptying(Emptying),
 }
 
 pub struct Dialog {
@@ -87,11 +91,15 @@ pub struct Dialog {
     pub wanted: Vec<Wanted>,
     /// Which of `wanted` stay where they are, and why.
     pub kept: Vec<(usize, RecycleError)>,
+    /// Which of `wanted` went only in part.
+    pub partly: Vec<(usize, Moved)>,
+    /// Bytes moved of the one being worked on.
+    pub done: Arc<AtomicU64>,
     /// Holds the focus while there is no button to.
     pub panel: FocusHandle,
     /// The harmless button.
     pub first: FocusHandle,
-    number: u64,
+    pub(crate) number: u64,
 }
 
 impl Dialog {
@@ -102,9 +110,27 @@ impl Dialog {
         all.filter(move |(i, _)| !kept(i)).map(|(_, w)| w)
     }
 
+    /// Bytes that really went.
+    pub fn moved_size(&self) -> u64 {
+        let all: u64 = self.moving().map(|w| w.item.size).sum();
+        self.partly.iter().fold(all, |sum, (i, moved)| {
+            let planned = self.wanted.get(*i).map_or(0, |w| w.item.size);
+            sum.saturating_sub(planned).saturating_add(moved.size)
+        })
+    }
+
+    /// What was in use and may be free a moment later. The files of a cache
+    /// that goes in pieces are held by the system: trying again is pointless.
+    fn retryable(&self) -> impl Iterator<Item = &Wanted> {
+        let kept = self.kept.iter();
+        let in_use = kept.filter(|(_, e)| matches!(e, RecycleError::InUse(_)));
+        in_use
+            .filter_map(|(i, _)| self.wanted.get(*i))
+            .filter(|w| !w.item.piecemeal)
+    }
+
     pub fn can_retry(&self) -> bool {
-        let mut kept = self.kept.iter();
-        self.stage == Stage::Done && kept.any(|(_, e)| matches!(e, RecycleError::InUse(_)))
+        self.stage == Stage::Done && self.retryable().next().is_some()
     }
 }
 
@@ -316,14 +342,17 @@ impl DiskUsage {
             let mut names = self.browse.path.clone();
             names.push(node.name.clone());
             let path = PathBuf::from(model::full_path(&place.root, &names));
+            let advice = place.offers.advice.as_ref();
+            let suggestion = advice.and_then(|a| a.suggestion(&names));
             Wanted {
                 title: node.name.clone(),
-                level: place.offers.advice.as_ref().and_then(|a| a.level(&names)),
+                level: suggestion.map(|s| s.level),
                 command: None,
                 item: Item {
                     is_dir: node.kind == NodeKind::Dir,
                     size: node.size,
                     temp: cleanup::is_in_temp(folders, &path),
+                    piecemeal: suggestion.is_some_and(|s| s.item.piecemeal),
                     path,
                 },
                 names,
@@ -344,21 +373,8 @@ impl DiskUsage {
         if wanted.is_empty() || self.dialog.is_some() {
             return;
         }
-        self.dialogs += 1;
-        let number = self.dialogs;
         let items: Vec<Item> = wanted.iter().map(|w| w.item.clone()).collect();
-        let dialog = Dialog {
-            root,
-            stage: Stage::Checking,
-            wanted,
-            kept: Vec::new(),
-            panel: cx.focus_handle(),
-            first: cx.focus_handle().tab_stop(true),
-            number,
-        };
-        window.focus(&dialog.first, cx);
-        self.dialog = Some(dialog);
-        cx.notify();
+        let number = self.open_dialog(root, Stage::Checking, wanted, window, cx);
         let data_dir = self.data_dir.clone();
         cx.spawn(async move |this, cx| {
             let guard = guard(folders, data_dir, cx).await;
@@ -393,7 +409,34 @@ impl DiskUsage {
         .detach();
     }
 
-    fn dialog_numbered(&mut self, number: u64) -> Option<&mut Dialog> {
+    /// Returns its number.
+    pub(crate) fn open_dialog(
+        &mut self,
+        root: String,
+        stage: Stage,
+        wanted: Vec<Wanted>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> u64 {
+        self.dialogs += 1;
+        let dialog = Dialog {
+            root,
+            stage,
+            wanted,
+            kept: Vec::new(),
+            partly: Vec::new(),
+            done: Arc::default(),
+            panel: cx.focus_handle(),
+            first: cx.focus_handle().tab_stop(true),
+            number: self.dialogs,
+        };
+        window.focus(&dialog.first, cx);
+        self.dialog = Some(dialog);
+        cx.notify();
+        self.dialogs
+    }
+
+    pub(crate) fn dialog_numbered(&mut self, number: u64) -> Option<&mut Dialog> {
         self.dialog.as_mut().filter(|d| d.number == number)
     }
 
@@ -413,11 +456,7 @@ impl DiskUsage {
         let Some(dialog) = self.dialog.as_ref().filter(|d| d.can_retry()) else {
             return;
         };
-        let kept = dialog.kept.iter();
-        let wanted = kept
-            .filter(|(_, e)| matches!(e, RecycleError::InUse(_)))
-            .filter_map(|(i, _)| dialog.wanted.get(*i).cloned())
-            .collect();
+        let wanted = dialog.retryable().cloned().collect();
         self.start_moving(wanted, window, cx);
     }
 
@@ -430,34 +469,49 @@ impl DiskUsage {
         };
         dialog.stage = Stage::Moving(0);
         dialog.kept.clear();
+        dialog.partly.clear();
+        dialog.done = Arc::default();
         dialog.wanted = wanted.clone();
         window.focus(&dialog.panel, cx);
         cx.notify();
         let (number, root) = (dialog.number, dialog.root.clone());
+        self.watch_moving(number, cx);
         let data_dir = self.data_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
             let guard = guard(folders, data_dir, cx).await;
             for (i, wanted) in wanted.into_iter().enumerate() {
                 let (guard, item) = (guard.clone(), wanted.item.clone());
+                let done = Arc::new(AtomicU64::new(0));
+                let shown = done.clone();
+                this.update(cx, |this, _| {
+                    if let Some(dialog) = this.dialog_numbered(number) {
+                        dialog.done = shown;
+                    }
+                })
+                .ok();
                 let work = cx.background_spawn(async move {
                     // A thread of its own: COM's settings stay with a thread.
                     let mover = std::thread::spawn(move || {
-                        cleanup::recycle(&guard, &item, SystemTime::now())
+                        cleanup::recycle(&guard, &item, SystemTime::now(), &done)
                     });
                     let crashed = |_| Err(RecycleError::Other("Lỗi bên trong app".into()));
                     mover.join().unwrap_or_else(crashed)
                 });
                 let result = work.await;
                 this.update(cx, |this, cx| {
-                    let moved = result.is_ok();
+                    if let Ok(moved) = &result {
+                        // The folder of a cache stays, even when it is empty.
+                        let stays = wanted.item.piecemeal.then_some(*moved);
+                        this.take_out(&root, &wanted.names, stays);
+                    }
                     if let Some(dialog) = this.dialog_numbered(number) {
                         dialog.stage = Stage::Moving(i + 1);
-                        if let Err(e) = result {
-                            dialog.kept.push((i, e));
+                        dialog.done = Arc::default();
+                        match result {
+                            Err(e) => dialog.kept.push((i, e)),
+                            Ok(moved) if moved.left_files > 0 => dialog.partly.push((i, moved)),
+                            Ok(_) => {}
                         }
-                    }
-                    if moved {
-                        this.take_out(&root, &wanted.names);
                     }
                     cx.notify();
                 })
@@ -482,20 +536,55 @@ impl DiskUsage {
         .detach();
     }
 
-    /// Something is in the Recycle Bin now: take it off every screen.
-    fn take_out(&mut self, root: &str, names: &[String]) {
+    /// Keep the progress bar going while a large cache is moved file by file.
+    fn watch_moving(&self, number: u64, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                let moving = this.update(cx, |this, cx| {
+                    let dialog = this.dialog_numbered(number);
+                    let moving = dialog.is_some_and(|d| matches!(d.stage, Stage::Moving(_)));
+                    if moving {
+                        cx.notify();
+                    }
+                    moving
+                });
+                if !moving.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Something is in the Recycle Bin now: take it off every screen. `stays`
+    /// for a folder that is still there, with less in it.
+    fn take_out(&mut self, root: &str, names: &[String], stays: Option<Moved>) {
         let current = self.place().is_some_and(|p| p.root == root);
         let Some(place) = self.places.iter_mut().find(|p| p.root == root) else {
             return;
         };
-        let tree = place.overview.as_mut().map(|o| &mut o.tree);
-        let Some(removed) = tree.and_then(|tree| tree.remove(names)) else {
+        let Some(tree) = place.overview.as_mut().map(|o| &mut o.tree) else {
+            return;
+        };
+        let mut gone = names.to_vec();
+        let less = match stays {
+            None => tree.remove(names).map(|removed| removed.size),
+            Some(moved) => {
+                // Not the folder is gone but something in it.
+                gone.push(String::new());
+                tree.thin_out(names, moved.left_files, moved.left)
+            }
+        };
+        let Some(less) = less else {
             return;
         };
         let offers = &mut place.offers;
         match &mut offers.advice {
-            Some(advice) => advice.forget(names, removed.size),
-            None => offers.moved.push((names.to_vec(), removed.size)),
+            Some(advice) => advice.forget(&gone, less),
+            None => offers.moved.push((gone, less)),
         }
         offers.picked.retain(|picked| !picked.starts_with(names));
         if current {
@@ -506,8 +595,13 @@ impl DiskUsage {
     }
 
     pub fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let moving = |d: &Dialog| matches!(d.stage, Stage::Moving(_));
-        if self.dialog.as_ref().is_some_and(moving) {
+        let busy = |d: &Dialog| {
+            matches!(
+                d.stage,
+                Stage::Moving(_) | Stage::Emptying(Emptying::Working)
+            )
+        };
+        if self.dialog.as_ref().is_some_and(busy) {
             return;
         }
         self.dialog = None;

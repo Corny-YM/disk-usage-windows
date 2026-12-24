@@ -1,6 +1,7 @@
 //! What can be cleaned, in four folders by how safe it is.
 
 use std::ops::Range;
+use std::path::PathBuf;
 
 use diskusage_core::cleanup::{Advice, Level};
 use diskusage_core::format;
@@ -12,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::app::{
-    DiskUsage, OpenRow, Place, RowDown, RowFirst, RowLast, RowUp, SelectAll, ToggleRow,
+    DiskUsage, OpenRow, Place, RowDown, RowFirst, RowLast, RowUp, SelectAll, ToggleRow, now,
 };
 use crate::cleaning::Tab;
 use crate::drive::not_scanned;
@@ -38,25 +39,31 @@ pub fn render(
             .advice
             .as_ref()
             .is_some_and(|a| !a.suggestions.is_empty() || !a.kept.is_empty());
-    let page = div()
-        // In the focus path even without a list, for the shortcuts.
-        .when(!has_list, |this| this.track_focus(&app.list_focus))
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .px(px(32.))
-        .pt(px(12.))
-        .pb(px(20.))
-        .gap(px(12.))
-        .child(
-            div().flex_none().child(ui::title("Dọn dẹp")).child(
+    let page =
+        div()
+            // In the focus path even without a list, for the shortcuts.
+            .when(!has_list, |this| this.track_focus(&app.list_focus))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .px(px(32.))
+            .pt(px(12.))
+            .pb(px(20.))
+            .gap(px(12.))
+            .child(
                 div()
-                    .mt(px(2.))
-                    .text_color(p.muted)
-                    .child("App chỉ gợi ý. Bạn chọn, xác nhận, rồi mục đó mới vào Thùng rác."),
-            ),
-        );
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(div().flex_1().min_w_0().child(ui::title("Dọn dẹp")).child(
+                        div().mt(px(2.)).text_color(p.muted).child(
+                            "App chỉ gợi ý. Bạn chọn, xác nhận, rồi mục đó mới vào Thùng rác.",
+                        ),
+                    ))
+                    .children(empty_button(app, p, cx)),
+            );
     let page = if place.overview.is_none() {
         if place.loading {
             page
@@ -97,6 +104,16 @@ pub fn render(
         ))
     };
     page.into_any_element()
+}
+
+/// Only there while the Recycle Bin has something in it.
+fn empty_button(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> Option<ui::Press> {
+    let contents = app.in_bin.filter(|contents| contents.items > 0)?;
+    let label = format!("Dọn sạch Thùng rác, {}", format::bytes(contents.size));
+    Some(
+        ui::button("empty-bin", label, Look::Soft, p)
+            .on_click(cx.listener(|this, _, w, cx| this.ask_to_empty(w, cx))),
+    )
 }
 
 fn rescan(app: &DiskUsage, place: &Place, p: &Palette, cx: &mut Context<DiskUsage>) -> Div {
@@ -344,11 +361,13 @@ fn rows(
                 let row = Row {
                     title: model::kept_name(kept),
                     path: kept.names.join("\\"),
+                    target: model::full_path(&place.root, &kept.names).into(),
                     reason: model::kept_reason(kept.why),
                     size: kept.size,
+                    changed: kept.changed,
                     on: None,
                 };
-                row.render(i, app.clean.cursor == Some(i), &p)
+                row.render(i, app.clean.cursor == Some(i), &p, cx)
             })
             .collect();
     }
@@ -359,11 +378,13 @@ fn rows(
             let row = Row {
                 title: s.title.clone(),
                 path: s.names.join("\\"),
+                target: s.item.path.clone(),
                 reason: s.reason.to_owned(),
                 size: s.item.size,
+                changed: s.changed,
                 on: Some(place.offers.picked.contains(&s.names)),
             };
-            row.render(i, app.clean.cursor == Some(i), &p)
+            row.render(i, app.clean.cursor == Some(i), &p, cx)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_row(i, cx)))
         })
@@ -373,18 +394,60 @@ fn rows(
 struct Row {
     title: String,
     path: String,
+    /// What the path opens in Explorer.
+    target: PathBuf,
     reason: String,
     size: u64,
+    /// The last change in it, if known.
+    changed: Option<i64>,
     /// `None` for what cannot be ticked.
     on: Option<bool>,
 }
 
 impl Row {
-    fn render(self, index: usize, current: bool, p: &Palette) -> Stateful<Div> {
+    fn render(
+        self,
+        index: usize,
+        current: bool,
+        p: &Palette,
+        cx: &mut Context<DiskUsage>,
+    ) -> Stateful<Div> {
         let size = format::bytes(self.size);
-        let label = SharedString::from(format!("{}, {size}, {}", self.title, self.reason));
+        let now = now();
+        let mut label = format!("{}, {size}, {}", self.title, self.reason);
+        let mut tip = format!("{}\n{}", self.path, self.reason);
+        let changed = self.changed.map(|at| {
+            let day = format!("Đổi {}", format::day(at, now));
+            label.push_str(&format!(", {day}"));
+            let (time, ago) = (format::date_time(at), format::ago(at, now));
+            tip.push_str(&format!("\nThay đổi lần cuối: {time} ({ago})"));
+            day
+        });
         let hover = p.hover;
-        let tip = format!("{}\n{}", self.path, self.reason);
+        let target = self.target;
+        // For the mouse. The keyboard has Enter, which opens the row in the app.
+        let link = div()
+            .id(SharedString::from(format!("path-{index}")))
+            .test_support()
+            .role(gpui_kit::Role::Link)
+            .aria_label(SharedString::from(format!(
+                "Mở {} trong Explorer",
+                self.path
+            )))
+            .min_w_0()
+            .cursor_pointer()
+            .hover(|s| s.underline())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // The row below would take it as a tick.
+                cx.stop_propagation();
+                this.open_in_explorer(target.clone(), cx);
+            }))
+            .child(
+                ui::one_line(self.path)
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .text_color(p.link),
+            );
         div()
             .id(("tick", index))
             .role(if self.on.is_some() {
@@ -392,7 +455,7 @@ impl Row {
             } else {
                 gpui_kit::Role::ListItem
             })
-            .aria_label(label)
+            .aria_label(SharedString::from(label))
             .when_some(self.on, |this, on| this.aria_toggled(on.into()))
             .flex()
             .items_center()
@@ -410,16 +473,12 @@ impl Row {
                     .flex_1()
                     .min_w_0()
                     .child(ui::one_line(self.title).font_weight(FontWeight::MEDIUM))
-                    .child(
-                        ui::one_line(self.path)
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(p.muted),
-                    ),
+                    // Only as wide as its text: next to it the row is ticked.
+                    .child(div().flex().child(link)),
             )
             .child(
                 div()
-                    .flex_basis(px(270.))
+                    .flex_basis(px(250.))
                     .flex_shrink(1.)
                     .min_w_0()
                     .text_size(px(13.))
@@ -431,11 +490,17 @@ impl Row {
             .child(
                 div()
                     .flex_none()
-                    .w(px(76.))
+                    .w(px(120.))
                     .text_right()
                     .whitespace_nowrap()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(size),
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(size))
+                    .children(changed.map(|day| {
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .text_color(p.muted)
+                            .child(day)
+                    })),
             )
             .tooltip(ui::tooltip(tip))
     }
