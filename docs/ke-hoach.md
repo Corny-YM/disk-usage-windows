@@ -13,7 +13,7 @@ Trả lời một câu hỏi: gpui có dùng được trên Windows không?
 - [x] `cargo build --workspace` chạy trên Windows; sửa lỗi nếu có
 - [x] fmt, clippy, test sạch trên Windows
 - [x] `diskusage-cli doctor` in đúng thư mục `%LOCALAPPDATA%\DiskUsage`
-- [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub. Ba lần chạy ngày 24/12/2026 đỏ ở hai bài test dọn dẹp, vì thư mục tạm ở đó là tên rút gọn `RUNNER~1`. Đã tái hiện và sửa ở máy, chờ đẩy lên
+- [x] CI trên GitHub Actions xanh, từ commit `66285ee` (24/12/2026). Các lần trước đỏ ở hai bài test dọn dẹp, vì thư mục tạm ở đó là tên rút gọn `RUNNER~1`; đã sửa
 - [x] (người dùng) Gõ tiếng Việt bằng Unikey, dòng "App nhận được" đúng. Bộ gõ của Windows: người dùng chọn bỏ qua, chưa thử
 - [x] (người dùng) Chữ rõ ở 100%, 125%, 150%
 - [x] (người dùng) Nút thu nhỏ, phóng to, đóng, kéo cửa sổ và Snap hoạt động
@@ -93,7 +93,7 @@ Spec: `08-phat-hanh.md`
 - [x] Icon và thông tin phiên bản trong file `.exe`
 - [x] Bộ cài Inno Setup theo từng người dùng, bản zip: `installer\build.ps1`
 - [x] Gỡ cài đặt xoá luôn lịch
-- [ ] CI tạo bản phát hành khi gắn tag. Đã viết `release.yml`, chưa chạy lần nào vì cần push và gắn tag
+- [ ] CI tạo bản phát hành khi gắn tag. Đã viết `release.yml`, chưa chạy lần nào vì chưa gắn tag
 - [x] README cho người dùng cuối
 
 **Xong khi:** (người dùng) cài, dùng và gỡ sạch trên một máy hoặc máy ảo Windows chưa từng có Rust.
