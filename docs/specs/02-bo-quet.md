@@ -24,21 +24,27 @@ Thư mục con chạy song song bằng rayon.
 | Thư mục OneDrive | Có reparse tag nhưng không phải name surrogate | Đi vào bình thường |
 | File chỉ có trên mây | `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` | Chỉ dùng số có sẵn trong bản ghi, tuyệt đối không mở |
 | Thư mục chưa đồng bộ về máy | `FILE_ATTRIBUTE_RECALL_ON_OPEN` | Không đi vào, tính 0 |
-| Hard link | `FileId` đã gặp trên cùng ổ | Tính lần đầu, các lần sau tính 0 |
+| Hard link | `FileId` đã gặp trên cùng ổ | Tính cho đường dẫn đứng trước theo thứ tự tên, các chỗ khác tính 0. Xét sau khi quét xong, vì xét ngay lúc quét song song thì mỗi lần tính cho một thư mục khác nhau và màn Thay đổi báo sai |
+| File rất nhỏ nằm trong MFT | `AllocationSize` không chia hết cho 512 | Tính 0, giống Explorer |
+| Thư mục lồng quá 512 tầng | | Không đi vào, đếm vào `errors` |
 | File nén NTFS hoặc file thưa | `FILE_ATTRIBUTE_COMPRESSED`, `FILE_ATTRIBUTE_SPARSE_FILE` | Lấy số từ `GetCompressedFileSizeW` |
 | Đường dẫn dài hơn 260 ký tự | | Mọi lời gọi dùng tiền tố `\\?\` và dấu `\` |
 | Không có quyền đọc | `ERROR_ACCESS_DENIED` | Đếm vào `errors`, đi tiếp |
 | File biến mất giữa chừng | Lỗi không tìm thấy | Bỏ qua |
-| exFAT, FAT32 | Tên hệ thống file | Dùng `std::fs`, làm tròn theo cluster, không khử hard link |
+| exFAT, FAT32, ổ mạng | Tên hệ thống file, loại ổ | Dùng `std::fs`, làm tròn theo cluster, không khử hard link |
+| ReFS | Tên hệ thống file | Liệt kê theo lô, không khử hard link vì `FileId` 64 bit có thể trùng |
 | Ổ mạng | `DRIVE_REMOTE` | Không gợi ý sẵn; người dùng vẫn chọn được |
 
 Theo tài liệu Microsoft, khi mục là reparse point thì trường `EaSize` của bản ghi chứa reparse tag. Xác nhận bằng test với junction thật.
 
-Cần xác nhận trên máy thật, ghi kết quả vào đây:
+Đã xác nhận trên máy thật ngày 24/12/2026 (Windows 11 build 22631, NTFS):
 
-- [ ] Liệt kê thư mục OneDrive không làm đổi trạng thái file từ "trên mây" sang "trên máy"
-- [ ] `AllocationSize` của file thường khớp "Size on disk"
-- [ ] Bộ nhớ của tập `FileId` khi có 1 triệu file. Nếu quá lớn, chỉ nhớ file từ 64 KB trở lên và ghi rõ sai số
+- [x] Reparse tag nằm trong `EaSize`: test với junction thật
+- [x] Liệt kê thư mục OneDrive không làm đổi trạng thái file từ "trên mây" sang "trên máy". Mẫu nhỏ: 3 file, trong đó 1 file chỉ có trên mây, thuộc tính giữ nguyên `0x401620`
+- [x] `AllocationSize` của file thường khớp "Size on disk", so với hộp Properties của Explorer
+- [x] Quét 1,19 triệu file dùng tối đa 92 MB bộ nhớ, đã gồm `FileId`, nên nhớ mọi file, không cần ngưỡng 64 KB
+
+Chưa thử trên ổ exFAT hay ổ mạng thật; đường dự phòng mới chỉ được so với đường chính trên NTFS.
 
 ## Tiến độ
 

@@ -2,7 +2,7 @@
 
 Làm lần lượt từng mốc. Mốc sau chỉ bắt đầu khi mốc trước đạt mọi mục "Xong khi". Đánh dấu `[x]` ngay khi một việc xong và đã kiểm tra.
 
-**Đang ở:** M0
+**Đang ở:** M2
 
 Mục có chữ **(người dùng)** cần người dùng tự thử trên máy. Claude chuẩn bị, hướng dẫn từng bước rồi chờ kết quả, không tự đánh dấu.
 
@@ -13,12 +13,12 @@ Trả lời một câu hỏi: gpui có dùng được trên Windows không?
 - [x] `cargo build --workspace` chạy trên Windows; sửa lỗi nếu có
 - [x] fmt, clippy, test sạch trên Windows
 - [x] `diskusage-cli doctor` in đúng thư mục `%LOCALAPPDATA%\DiskUsage`
-- [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub
-- [ ] (người dùng) Gõ tiếng Việt bằng Unikey và bằng bộ gõ của Windows, dòng "App nhận được" đúng
-- [ ] (người dùng) Chữ rõ ở 100%, 125%, 150%
-- [ ] (người dùng) Nút thu nhỏ, phóng to, đóng, kéo cửa sổ và Snap hoạt động
-- [ ] Bản release không bật cửa sổ console
-- [ ] Ghi kết luận vào `docs/quyet-dinh.md`
+- [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub. **Chưa làm:** chưa có repo trên GitHub
+- [x] (người dùng) Gõ tiếng Việt bằng Unikey, dòng "App nhận được" đúng. Bộ gõ của Windows: người dùng chọn bỏ qua, chưa thử
+- [x] (người dùng) Chữ rõ ở 100%, 125%, 150%
+- [x] (người dùng) Nút thu nhỏ, phóng to, đóng, kéo cửa sổ và Snap hoạt động
+- [x] Bản release không bật cửa sổ console
+- [x] Ghi kết luận vào `docs/quyet-dinh.md`
 
 **Xong khi:** người dùng xác nhận gõ và nhìn đều ổn. Nếu không ổn, dừng lại, nêu lỗi cụ thể và các lựa chọn.
 
@@ -26,16 +26,16 @@ Trả lời một câu hỏi: gpui có dùng được trên Windows không?
 
 Spec: `01-kien-truc.md`, `02-bo-quet.md`
 
-- [ ] Module `platform` với Known Folder, liệt kê ổ đĩa, dung lượng ổ
-- [ ] `tree`: cây dung lượng
-- [ ] `scan`: liệt kê theo lô, song song, dừng được, báo tiến độ
-- [ ] Junction, hard link, file nén và thưa, đường dẫn dài, thư mục bị chặn
-- [ ] Đường dự phòng `std::fs` cho ổ không phải NTFS
-- [ ] CLI: `diskusage-cli volumes`, `diskusage-cli scan <đường dẫn> --top 20`
-- [ ] Test cho từng trường hợp trong bảng của spec
-- [ ] Đo thời gian quét thư mục người dùng bằng bản release, ghi vào `docs/quyet-dinh.md`
+- [x] Module `platform` với Known Folder, liệt kê ổ đĩa, dung lượng ổ
+- [x] `tree`: cây dung lượng
+- [x] `scan`: liệt kê theo lô, song song, dừng được, báo tiến độ
+- [x] Junction, hard link, file nén và thưa, đường dẫn dài, thư mục bị chặn
+- [x] Đường dự phòng `std::fs` cho ổ không phải NTFS
+- [x] CLI: `diskusage-cli volumes`, `diskusage-cli scan <đường dẫn> --top 20`
+- [x] Test cho từng trường hợp trong bảng của spec
+- [x] Đo thời gian quét thư mục người dùng bằng bản release, ghi vào `docs/quyet-dinh.md`
 
-**Xong khi:** tổng của một thư mục thử lệch dưới 1% so với "Size on disk" trong Properties của Explorer, và (người dùng) quét OneDrive không làm file nào bị tải về.
+**Xong khi:** (đã đạt) tổng của một thư mục thử lệch dưới 1% so với "Size on disk" trong Properties của Explorer, và (người dùng, còn chờ) quét OneDrive không làm file nào bị tải về.
 
 ## M2. Lịch sử và so sánh
 

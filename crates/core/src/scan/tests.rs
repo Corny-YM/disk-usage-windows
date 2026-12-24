@@ -1,0 +1,281 @@
+use std::fs::{self, File};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::tree::NodeKind;
+
+const MIB: usize = 1024 * 1024;
+
+fn write(path: &Path, bytes: usize) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, vec![7u8; bytes]).unwrap();
+}
+
+fn run(program: &str, args: &[&str], paths: &[&Path]) {
+    let output = Command::new(program)
+        .args(args)
+        .args(paths)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{program} {args:?}: {output:?}");
+}
+
+fn scan_ok(root: &Path) -> Scan {
+    scan(root, &Progress::default()).unwrap()
+}
+
+fn child<'a>(node: &'a Node, name: &str) -> &'a Node {
+    node.children
+        .iter()
+        .find(|c| c.name == name)
+        .unwrap_or_else(|| panic!("no {name} in {}", node.name))
+}
+
+/// The parent's size is its children's, all the way down.
+fn assert_sums(node: &Node) {
+    if node.kind == NodeKind::Dir {
+        assert_eq!(node.size, node.children.iter().map(|c| c.size).sum::<u64>());
+        assert_eq!(
+            node.files,
+            node.children.iter().map(|c| c.files).sum::<u64>()
+        );
+        assert!(node.children.windows(2).all(|w| w[0].size >= w[1].size));
+        node.children.iter().for_each(assert_sums);
+    }
+}
+
+#[test]
+fn sizes_add_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("a/big.bin"), 3 * MIB);
+    write(&tmp.path().join("a/deep/er/big.bin"), 2 * MIB);
+    write(&tmp.path().join("a/small.txt"), 5000);
+    write(&tmp.path().join("b/small.txt"), 5000);
+    write(&tmp.path().join("top.bin"), MIB);
+
+    let result = scan_ok(tmp.path());
+    let tree = &result.tree;
+    assert_sums(tree);
+    assert_eq!((tree.files, result.dirs, result.errors), (5, 5, 0));
+    assert_eq!(child(child(tree, "a"), "big.bin").size, 3 * MIB as u64);
+    assert_eq!(child(tree, "top.bin").size, MIB as u64);
+    let b = child(tree, "b");
+    assert_eq!(b.children[0].kind, NodeKind::Other);
+    assert!(b.size >= 5000 && b.size <= 64 * 1024, "{}", b.size);
+}
+
+#[test]
+fn both_listers_agree() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("x/one.bin"), 2 * MIB + 1);
+    write(&tmp.path().join("x/y/two.bin"), 5 * MIB);
+    write(&tmp.path().join("three.txt"), 10_000);
+    let root = platform::canonical(tmp.path()).unwrap();
+    let cluster = platform::volume_of(&root).unwrap().cluster;
+    let portable = Lister::Portable { cluster };
+    let a = scan_with(&root, Lister::for_path(&root), &Progress::default()).unwrap();
+    let b = scan_with(&root, portable, &Progress::default()).unwrap();
+    assert_eq!(a.tree, b.tree);
+}
+
+/// Explorer's "size on disk" for a file kept inside the NTFS file table is 0.
+#[test]
+fn tiny_files_take_no_clusters() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..20 {
+        write(&tmp.path().join(format!("{i}.txt")), 100);
+    }
+    let tree = scan_ok(tmp.path()).tree;
+    assert_eq!((tree.files, tree.size), (20, 0));
+}
+
+#[test]
+fn hard_links_count_once_and_always_in_the_same_place() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("m/original.bin"), 4 * MIB);
+    write(&tmp.path().join("m/small.txt"), 9000);
+    for dir in ["a", "z"] {
+        fs::create_dir(tmp.path().join(dir)).unwrap();
+        for file in ["original.bin", "small.txt"] {
+            fs::hard_link(
+                tmp.path().join("m").join(file),
+                tmp.path().join(dir).join(file),
+            )
+            .unwrap();
+        }
+    }
+    let first = scan_ok(tmp.path()).tree;
+    assert_sums(&first);
+    assert_eq!(first.files, 6);
+    assert!(first.size >= 4 * MIB as u64 && first.size < 5 * MIB as u64);
+    assert_eq!(child(&first, "a").size, first.size);
+    assert_eq!(child(&first, "z").size, 0);
+    for _ in 0..20 {
+        assert_eq!(scan_ok(tmp.path()).tree, first);
+    }
+}
+
+#[test]
+fn junctions_are_not_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("real/data.bin"), 2 * MIB);
+    let up = tmp.path().join("real").join("up");
+    run("cmd", &["/c", "mklink", "/J"], &[&up, tmp.path()]);
+    for lister in [
+        Lister::Batch { links: true },
+        Lister::Portable { cluster: 4096 },
+    ] {
+        let root = platform::canonical(tmp.path()).unwrap();
+        let result = scan_with(&root, lister, &Progress::default()).unwrap();
+        assert_eq!(result.tree.size, 2 * MIB as u64);
+        assert_eq!((result.tree.files, result.dirs), (1, 2));
+    }
+    // Asking for the junction itself measures what it points to.
+    assert_eq!(scan_ok(&up).root, scan_ok(tmp.path()).root);
+}
+
+#[test]
+fn very_long_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut dir = platform::canonical(tmp.path()).unwrap();
+    for i in 0..8 {
+        dir.push(format!("{i}-{}", "dài".repeat(20)));
+    }
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("tệp.bin");
+    assert!(file.as_os_str().len() > 300);
+    fs::write(&file, vec![1u8; 2 * MIB]).unwrap();
+    let result = scan_ok(tmp.path());
+    assert_eq!((result.tree.size, result.errors), (2 * MIB as u64, 0));
+}
+
+#[test]
+fn sparse_and_compressed_files_use_their_real_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sparse = tmp.path().join("sparse.bin");
+    File::create(&sparse).unwrap();
+    run("fsutil", &["sparse", "setflag"], &[&sparse]);
+    let file = File::options().write(true).open(&sparse).unwrap();
+    file.set_len(200 * MIB as u64).unwrap();
+    drop(file);
+    let packed = tmp.path().join("packed.bin");
+    write(&packed, 8 * MIB);
+    run("compact", &["/c", "/q"], &[&packed]);
+    let tree = scan_ok(tmp.path()).tree;
+    assert_eq!(tree.files, 2);
+    assert!(tree.size < 4 * MIB as u64, "{}", tree.size);
+}
+
+#[test]
+fn unusual_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let names = ["Ảnh cưới 2026", "a b  c", "🎉 tiệc", "e\u{301}"];
+    for name in names {
+        write(&tmp.path().join(name).join("x.bin"), MIB);
+    }
+    let tree = scan_ok(tmp.path()).tree;
+    for name in names {
+        let node = child(&tree, name);
+        assert_eq!(node.size, MIB as u64);
+        assert!(node.has_exact_name());
+    }
+}
+
+#[test]
+fn unreadable_folders_are_counted_and_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("ok/a.bin"), MIB);
+    write(&tmp.path().join("locked/b.bin"), MIB);
+    let locked = tmp.path().join("locked");
+    let me = format!(
+        r"{}\{}",
+        std::env::var("USERDOMAIN").unwrap(),
+        std::env::var("USERNAME").unwrap()
+    );
+    let icacls = |args: &[&str]| {
+        let output = Command::new("icacls")
+            .arg(&locked)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    icacls(&["/deny", &format!("{me}:(RD)")]);
+    let result = scan(tmp.path(), &Progress::default());
+    icacls(&["/remove:d", &me]);
+    let result = result.unwrap();
+    assert_eq!((result.tree.size, result.errors), (MIB as u64, 1));
+    assert_eq!(child(&result.tree, "locked").size, 0);
+}
+
+#[test]
+fn a_bad_root_is_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("file.txt");
+    write(&file, 10);
+    for path in [file, tmp.path().join("missing")] {
+        assert!(matches!(
+            scan(&path, &Progress::default()),
+            Err(ScanError::Root(_))
+        ));
+    }
+}
+
+#[test]
+fn cancelling() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..300 {
+        write(&tmp.path().join(format!("{i}/{i}/x")), 1);
+    }
+    let progress = Progress::default();
+    progress.cancel();
+    assert!(matches!(
+        scan(tmp.path(), &progress),
+        Err(ScanError::Cancelled)
+    ));
+
+    let progress = Progress::default();
+    std::thread::scope(|s| {
+        let scan = s.spawn(|| scan(tmp.path(), &progress));
+        while progress.dirs.load(Relaxed) == 0 && !scan.is_finished() {
+            std::hint::spin_loop();
+        }
+        progress.cancel();
+        let asked = Instant::now();
+        let result = scan.join().unwrap();
+        assert!(asked.elapsed() < Duration::from_millis(200));
+        assert!(matches!(result, Err(ScanError::Cancelled)));
+    });
+}
+
+#[test]
+fn reports_folders_once_they_are_complete() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("a/b/c/d/deep.bin"), 2 * MIB);
+    write(&tmp.path().join("a/x.bin"), MIB);
+    let progress = Progress::default();
+    let total = scan(tmp.path(), &progress).unwrap().tree.size;
+    let finished = progress.take_finished();
+    let expect = |path: &str, mib: usize| Finished {
+        path: path.into(),
+        bytes: (mib * MIB) as u64,
+    };
+    assert_eq!(
+        finished,
+        [expect("a/b/c", 2), expect("a/b", 2), expect("a", 3)]
+    );
+    assert_eq!(progress.bytes.load(Relaxed), total);
+    assert!(progress.take_finished().is_empty());
+}
+
+#[test]
+fn percent_never_says_done() {
+    let progress = Progress::default();
+    assert_eq!(progress.percent(0), 0);
+    progress.bytes.store(50, Relaxed);
+    assert_eq!(progress.percent(0), 0);
+    assert_eq!(progress.percent(200), 25);
+    assert_eq!(progress.percent(50), 99);
+    assert_eq!(progress.percent(10), 99);
+}

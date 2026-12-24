@@ -4,3 +4,6 @@
 
 pub mod format;
 pub mod paths;
+pub mod platform;
+pub mod scan;
+pub mod tree;

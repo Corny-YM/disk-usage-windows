@@ -26,17 +26,29 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Manifest dùng bản gpui nhúng sẵn.** Đã có DPI theo từng màn hình và Common Controls 6. Tự nhúng thêm có thể trùng tài nguyên. Bản này không có `longPathAware`, nên đường dẫn dài dựa vào tiền tố `\\?\`.
 
+**Giữ gpui (24/12/2026, cuối M0).** Chạy tốt trên Windows 11 23H2: người dùng xác nhận gõ Unikey đúng, chữ rõ ở 100%, 125%, 150%, thu nhỏ, phóng to, kéo và ghép cửa sổ đều ổn. Bản release không bật cửa sổ đen. Bộ gõ tiếng Việt của Windows chưa thử vì người dùng không dùng.
+
+**Không quét bằng MFT (24/12/2026, sau khi đo ở M1).** Liệt kê theo lô đã đủ nhanh. Thư mục người dùng, 1.191.548 file, 173.069 thư mục, 76,6 GB trên SSD, máy 4 nhân 8 luồng: lần đầu 16,6 giây, lần hai 3,8 giây, bộ nhớ cao nhất 92 MB. Mục tiêu trong `00-san-pham.md` là dưới 30 giây cho 500.000 file.
+
+**Khử hard link sau khi quét, theo thứ tự tên.** Khử ngay lúc quét song song thì phần dung lượng nhảy từ thư mục này sang thư mục khác giữa hai lần quét, và màn Thay đổi báo tăng giảm không có thật.
+
 ## Còn mở
 
 | Câu hỏi | Chốt lúc nào |
 |---|---|
-| gpui có đủ tốt trên Windows không? Nếu không, thay giao diện bằng WinUI 3 và giữ lõi Rust | Cuối M0 |
-| Có cần quét bằng MFT không? Cần quyền quản trị, chỉ chạy trên NTFS | Sau khi đo ở M1 |
 | Giấy phép của dự án này | Trước khi công khai |
 | Có mua chứng chỉ ký mã không | Trước khi phát hành rộng |
 
 ## Thư viện thêm vào
 
-Ghi tên, phiên bản và lý do mỗi khi thêm. Dự kiến: `rayon` (quét song song), `rusqlite` với `bundled` (lịch sử), `windows` (Win32), `trash` từ 5.4.2 (Thùng rác), `chrono` (giờ địa phương), `serde` và `serde_json` (cài đặt).
+Ghi tên, phiên bản và lý do mỗi khi thêm.
+
+| Thư viện | Lý do |
+|---|---|
+| `windows` 0.62.2 | Gọi Win32. Cùng phiên bản gpui đang dùng |
+| `rayon` 1.12 | Quét song song |
+| `tempfile` 3 (chỉ cho test) | Thư mục tạm tự xoá sau mỗi test |
+
+Dự kiến thêm: `trash` từ 5.4.2 (Thùng rác).
 
 `trash` phải từ 5.4.2: mã nguồn bản này dùng `ITransferSource::RecycleItem`, từ chối mục không vào được Thùng rác. Cách làm thông thường qua `IFileOperation::DeleteItem` có thể xoá vĩnh viễn. Trước khi nâng cấp, đọc lại `src/windows.rs` để chắc hành vi này còn nguyên.
