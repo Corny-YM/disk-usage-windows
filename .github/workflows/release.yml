@@ -1,0 +1,53 @@
+# Tạo bản phát hành nháp khi gắn tag v*, ví dụ v0.1.0. Xem lại rồi tự bấm Publish.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+  INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml picks the version.
+      - run: rustup show
+      - name: The tag must match Cargo.toml
+        run: |
+          $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
+          $version = ($metadata.packages | Where-Object name -eq 'diskusage-app').version
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml says $version"
+          }
+      - run: cargo test --workspace --locked
+      - name: Install Inno Setup
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest $env:INNO_URL -OutFile $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($hash -ne $env:INNO_SHA256) { throw "Unexpected SHA-256 $hash" }
+          $folder = Join-Path $env:RUNNER_TEMP 'inno'
+          $arguments = '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$folder`""
+          $process = Start-Process $setup -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Inno Setup ended with $($process.ExitCode)" }
+          "ISCC=$folder\ISCC.exe" >> $env:GITHUB_ENV
+      - run: ./installer/build.ps1 -Iscc $env:ISCC
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist -File | Where-Object Name -match '^DiskUsage-.*\.(exe|zip|sha256)$'
+          gh release create $env:GITHUB_REF_NAME $files.FullName --draft --verify-tag --title "Disk Usage $env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
