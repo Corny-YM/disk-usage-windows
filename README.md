@@ -17,6 +17,29 @@ App đang được phát triển: các màn hình chính đã có và đang dùn
 
 App không cần quyền quản trị và không gửi gì ra mạng.
 
+## Cài và gỡ
+
+Khi có bản phát hành, trang [Releases](https://github.com/Corny-YM/disk-usage-windows/releases) sẽ có hai gói. Chọn một:
+
+| Gói | Dành cho |
+|---|---|
+| `DiskUsage-<phiên bản>-setup.exe` | Hầu hết mọi người. Cài cho riêng tài khoản của bạn, không hỏi quyền quản trị |
+| `DiskUsage-<phiên bản>-x64.zip` | Chạy ngay không cần cài. Giải nén rồi mở `DiskUsage.exe` |
+
+**Windows có thể cảnh báo.** App chưa có chữ ký số nên SmartScreen có thể hiện "Windows protected your PC". Trước khi chạy, hãy kiểm tra file tải về đúng là file đã phát hành. Mở PowerShell trong thư mục tải về:
+
+```
+Get-FileHash .\DiskUsage-0.1.0-setup.exe
+```
+
+So dòng `Hash` với nội dung file `.sha256` cùng tên trên trang Releases, không phân biệt chữ hoa chữ thường. Khác nhau thì đừng chạy, tải lại từ trang Releases. Không cần tắt SmartScreen hay phần mềm diệt virus.
+
+**Lần quét đầu** trên SSD thường chưa tới một phút. Ổ cứng quay (HDD) chậm hơn nhiều, ổ có hàng triệu tệp có thể mất hàng chục phút.
+
+**Gỡ:** vào Settings > Apps > Installed apps, chọn Disk Usage. Bộ gỡ xoá cả lịch tự quét, và hỏi bạn có muốn xoá lịch sử quét không. Dùng bản zip thì tắt lịch trong app trước rồi mới xoá thư mục.
+
+**Dữ liệu của app** nằm ở `%LOCALAPPDATA%\DiskUsage`, gồm lịch sử quét và cài đặt. App không lưu nội dung tệp của bạn.
+
 ## Chuẩn bị máy Windows
 
 1. Cài [Rust qua rustup](https://rustup.rs). Phiên bản 1.100.1 được ghim trong `rust-toolchain.toml` và rustup tự tải.
@@ -33,6 +56,12 @@ cargo run --release -p diskusage-app
 
 Lần build đầu lâu vì phải biên dịch gpui.
 
+Tạo bộ cài và bản zip (cần thêm [Inno Setup 7](https://jrsoftware.org/isdl.php)), kết quả nằm trong `dist`:
+
+```
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
 ## Có gì trong này
 
 | Chỗ | Nội dung |
@@ -44,6 +73,7 @@ Lần build đầu lâu vì phải biên dịch gpui.
 | `docs/design/` | Ảnh 10 màn hình, màu, cỡ chữ, mã nguồn thiết kế |
 | `.claude/skills/` | 6 skill riêng của dự án |
 | `crates/` | Mã nguồn: lõi, bản dòng lệnh và giao diện |
+| `installer/` | Bộ cài Inno Setup và script đóng gói |
 
 ## Skill
 

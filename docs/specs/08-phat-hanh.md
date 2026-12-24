@@ -7,7 +7,9 @@
 | `DiskUsage-<phiên bản>-setup.exe` | Hầu hết người dùng |
 | `DiskUsage-<phiên bản>-x64.zip` | Chạy ngay, không cài |
 
-Mỗi gói kèm file SHA-256.
+Mỗi gói kèm file SHA-256. Cả hai chứa `DiskUsage.exe`, `THIRD_PARTY.md` và `LICENSES.txt` (giấy phép của các thư viện, tạo lúc đóng gói).
+
+Đóng gói: `powershell -ExecutionPolicy Bypass -File installer\build.ps1`, kết quả trong `dist`.
 
 ## Bộ cài
 
@@ -16,12 +18,14 @@ Inno Setup, cài cho người dùng hiện tại:
 - `PrivilegesRequired=lowest`, vào `{localappdata}\Programs\DiskUsage`
 - Lối tắt trong Start; lối tắt Desktop là tuỳ chọn, mặc định tắt
 - Chỉ x64, Windows 10 bản 19045 trở lên
-- App đang mở thì yêu cầu đóng, không tự tắt
+- App đang mở thì yêu cầu đóng, không tự tắt. App giữ mutex `DiskUsage.App` khi chạy, bộ cài nhìn vào đó
 
 Gỡ cài đặt:
 
 - Xoá tác vụ đã lên lịch
-- Hỏi có xoá lịch sử và cài đặt trong `%LOCALAPPDATA%\DiskUsage` không, mặc định **giữ**
+- Hỏi có xoá lịch sử và cài đặt trong `%LOCALAPPDATA%\DiskUsage` không, mặc định **giữ**. Gỡ im lặng thì giữ
+
+Bộ gỡ chạy `DiskUsage.exe --uninstall` (thêm `--forget` khi người dùng chọn xoá dữ liệu) trước khi xoá file. App tự gỡ vì chỉ app biết mình đã tạo gì: chỉ xoá tác vụ trỏ tới đúng file `.exe` này, và chỉ xoá những file mang tên app đã ghi. File khác trong thư mục dữ liệu được giữ nguyên.
 
 Cài đè lên bản cũ phải giữ lịch sử và cài đặt.
 
@@ -38,12 +42,13 @@ Bản đầu chưa ký, nên SmartScreen sẽ cảnh báo. README phải nói tr
 
 ## CI
 
-`.github/workflows/ci.yml` có sẵn: fmt, clippy, test và build release trên `windows-latest`. M5 thêm workflow phát hành chạy khi gắn tag `v*`.
+`.github/workflows/ci.yml` có sẵn: fmt, clippy, test và build release trên `windows-latest`. `release.yml` chạy khi gắn tag `v*`: kiểm tra tag khớp phiên bản trong `Cargo.toml`, chạy test, đóng gói rồi tạo bản phát hành **nháp**. Người dùng xem lại và tự bấm Publish.
 
 ## Kiểm tra trước khi phát hành
 
 - [ ] Cài trên Windows 10 và 11 sạch
 - [ ] Nâng cấp từ bản trước, lịch sử còn nguyên
-- [ ] Gỡ cài đặt, tác vụ biến mất khỏi Task Scheduler
+- [x] Gỡ cài đặt, tác vụ biến mất khỏi Task Scheduler (24/12/2026, Windows 11 23H2)
 - [ ] Defender không báo
-- [ ] Bản zip chạy từ thư mục có dấu cách và chữ tiếng Việt
+- [x] Bản zip chạy từ thư mục có dấu cách và chữ tiếng Việt (24/12/2026)
+- [x] Cài đè, cài đặt còn nguyên; app đang mở thì bộ cài không ghi đè (24/12/2026, cùng một phiên bản)

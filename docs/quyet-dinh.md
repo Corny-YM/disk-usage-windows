@@ -46,7 +46,9 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Khoá quét tính theo thư mục dữ liệu (24/12/2026).** Một khoá chung cho cả máy làm test phải chờ app thật quét xong.
 
-**Inno Setup 7.1.1 (24/12/2026, M5).** Bản ổn định mới nhất lúc làm bộ cài.
+**Inno Setup 7.1.1 (24/12/2026, M5).** Bản ổn định mới nhất lúc làm bộ cài. Workflow phát hành tải đúng bản này và đối chiếu SHA-256.
+
+**CRT tĩnh đặt trong `.cargo/config.toml` (24/12/2026, M5).** Áp dụng cho mọi bản build, để bản dev và bản phát hành không khác nhau.
 
 ## Còn mở
 
@@ -67,6 +69,7 @@ Ghi tên, phiên bản và lý do mỗi khi thêm.
 | `serde` 1, `serde_json` 1 | Đọc ghi `settings.json` |
 | `chrono` 0.4, chỉ bật `clock` | Giờ địa phương để hiện ngày và gộp biểu đồ theo ngày |
 | `trash` 5.4.2 | Chuyển vào Thùng rác, không bao giờ xoá hẳn |
+| `embed-resource` 3.0.12 (chỉ khi build) | Đưa icon và phiên bản vào `DiskUsage.exe`. gpui đã dùng sẵn đúng bản này |
 | `tempfile` 3 (chỉ cho test) | Thư mục tạm tự xoá sau mỗi test |
 
 `trash` phải từ 5.4.2: mã nguồn bản này dùng `ITransferSource::RecycleItem`, từ chối mục không vào được Thùng rác. Cách làm thông thường qua `IFileOperation::DeleteItem` có thể xoá vĩnh viễn. Trước khi nâng cấp, đọc lại `src/windows.rs` để chắc hành vi này còn nguyên.

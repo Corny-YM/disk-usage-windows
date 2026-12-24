@@ -82,7 +82,7 @@ Người dùng báo khi dùng thử (24/12/2026):
 - [ ] Quét ổ D: (HDD, 220.000 thư mục) mất hơn 40 phút. Thật ra hết 77 phút. Đã làm cách quét riêng cho ổ quay, xem `02-bo-quet.md`, mục "Ổ cứng quay"; còn chờ đo lại trọn ổ
 - [x] Nút thu nhỏ và phóng to phải bấm hai lần, bấm đúp nút thu nhỏ thì cửa sổ lại phóng to; nút đóng cũng vậy. Ba nút nằm trong vùng kéo cửa sổ nên Windows tưởng là bấm vào thanh tiêu đề. Đã tách ra và thử bằng thông điệp chuột thật
 
-**Đang chờ người dùng dùng thử bản hoàn chỉnh (`target\release\DiskUsage.exe`) rồi mới sang M5.**
+Người dùng đã dùng thử và cho sang M5 (24/12/2026).
 
 **Xong khi:** (đã đạt) có test chứng minh từng loại dữ liệu được bảo vệ không thể vào Thùng rác, và (người dùng, còn chờ) đặt lịch vài phút sau, đóng app, thấy lần quét mới trong lịch sử mà không có cửa sổ nào bật lên.
 
@@ -90,10 +90,10 @@ Người dùng báo khi dùng thử (24/12/2026):
 
 Spec: `08-phat-hanh.md`
 
-- [ ] Icon và thông tin phiên bản trong file `.exe`
-- [ ] Bộ cài Inno Setup theo từng người dùng, bản zip
-- [ ] Gỡ cài đặt xoá luôn lịch
-- [ ] CI tạo bản phát hành khi gắn tag
-- [ ] README cho người dùng cuối
+- [x] Icon và thông tin phiên bản trong file `.exe`
+- [x] Bộ cài Inno Setup theo từng người dùng, bản zip: `installer\build.ps1`
+- [x] Gỡ cài đặt xoá luôn lịch
+- [ ] CI tạo bản phát hành khi gắn tag. Đã viết `release.yml`, chưa chạy lần nào vì cần push và gắn tag
+- [x] README cho người dùng cuối
 
 **Xong khi:** (người dùng) cài, dùng và gỡ sạch trên một máy hoặc máy ảo Windows chưa từng có Rust.

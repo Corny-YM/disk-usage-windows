@@ -18,6 +18,8 @@ Tài liệu nào trong dự án ghi `~/.cargo` thì ở máy này là `E:\Rust\c
 | Visual Studio Build Tools 2026, phần C++ | 18.13.2, MSVC 14.52 | `E:\VSBuildTools\BuildTools` | 3,5 GB |
 | File cài của Build Tools | | `E:\VSBuildTools\cache` | 1,2 GB |
 | Bộ cài Build Tools | | `E:\VSBuildTools\installer` | 6 MB |
+| Inno Setup | 7.1.1 | `E:\InnoSetup\app` | 58 MB |
+| Bộ cài Inno Setup | | `E:\InnoSetup\installer` | 14 MB |
 
 ### Ổ C:
 
@@ -55,6 +57,7 @@ Terminal hoặc VS Code mở từ trước khi cài sẽ chưa thấy các biế
 |---|---|---|
 | `rustup-init.exe` | static.rust-lang.org | Không có chữ ký số; SHA-256 khớp mã công bố trên cùng trang: `0dc87b5146cae6cc2f7dd73ba0c44d5937cdbb50b3937d6a5bb3b9a8f303876b` |
 | `vs_BuildTools.exe` | aka.ms/vs/stable | Chữ ký Microsoft Corporation hợp lệ |
+| `innosetup-7.1.1-x64.exe` | github.com/jrsoftware/issrc | Chữ ký Pyrsys B.V. hợp lệ, SHA-256 khớp trang phát hành |
 
 Bộ cài Build Tools kết thúc với mã 3010: cài thành công, Windows khuyên khởi động lại máy khi tiện.
 
@@ -80,5 +83,7 @@ vs_BuildTools.exe --passive --wait --norestart --installPath E:\VSBuildTools\Bui
 4. Xoá phần còn lại của `E:\VSBuildTools`.
 
 Nên giữ Visual C++ Runtime, vì nhiều chương trình khác cần nó.
+
+**Inno Setup:** Settings > Apps > Installed apps, gỡ "Inno Setup 7.1.1", rồi xoá phần còn lại của `E:\InnoSetup`. Cài cho riêng tài khoản này, không cần quyền quản trị.
 
 **Kết quả build của dự án:** `cargo clean` xoá thư mục `target` trong dự án.
