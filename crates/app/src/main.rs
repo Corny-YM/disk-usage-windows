@@ -3,8 +3,12 @@
 // Without this a release build opens a console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use diskusage_core::paths;
+use std::path::Path;
+use std::sync::Arc;
+
+use diskusage_core::platform::{self, Scheduler};
 use diskusage_core::settings::WindowPlace;
+use diskusage_core::{background, paths};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -14,10 +18,16 @@ use gpui_kit::{
 mod app;
 mod browse;
 mod changes;
+mod cleaning;
+mod cleanup;
+#[cfg(debug_assertions)]
+mod dev;
+mod dialog;
 mod drive;
 mod first_run;
 mod model;
 mod scanning;
+mod schedule;
 mod selection;
 mod shell;
 #[cfg(test)]
@@ -28,7 +38,24 @@ mod ui;
 const WINDOW: Size<Pixels> = size(px(1120.), px(720.));
 const WINDOW_MIN: Size<Pixels> = size(px(880.), px(600.));
 
+/// How Task Scheduler starts the app. Nothing of the interface may load then.
+const BACKGROUND: &str = "--background-scan";
+const DATA_DIR: &str = "--data-dir";
+
 fn main() {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next().is_some_and(|a| a == BACKGROUND) {
+        // Set by a task that was made while trying things out.
+        let apart = arguments.next().filter(|a| a == DATA_DIR);
+        let data_dir = match apart.and_then(|_| arguments.next()) {
+            Some(dir) => Ok(dir.into()),
+            None => paths::data_dir(),
+        };
+        if let Ok(data_dir) = data_dir {
+            background::run(&data_dir);
+        }
+        return;
+    }
     let data_dir = match paths::data_dir() {
         Ok(dir) => dir,
         Err(e) => {
@@ -57,7 +84,12 @@ fn main() {
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                let view = cx.new(|cx| app::DiskUsage::new(data_dir, window, cx));
+                let scheduler = registrar(&data_dir);
+                let folders = platform::known_folders().ok();
+                #[cfg(debug_assertions)]
+                let folders = dev::folders().or(folders);
+                let view =
+                    cx.new(|cx| app::DiskUsage::new(data_dir, folders, scheduler, window, cx));
                 #[cfg(debug_assertions)]
                 dev::screen(&view, window, cx);
                 let closing = view.downgrade();
@@ -72,6 +104,13 @@ fn main() {
             .detach_and_log_err(cx);
             cx.activate(true);
         });
+}
+
+fn registrar(data_dir: &Path) -> Option<app::Registrar> {
+    let exe = std::env::current_exe().ok()?;
+    let apart = std::env::var_os(paths::DATA_DIR_VAR).is_some();
+    let scheduler = Scheduler::new(exe, data_dir.to_path_buf(), apart).ok()?;
+    Some(Arc::new(move |schedule| scheduler.apply(schedule)))
 }
 
 /// Where the window was, unless that is off every screen by now.
@@ -103,44 +142,4 @@ fn is_reachable(window: Bounds<Pixels>, displays: &[Bounds<Pixels>]) -> bool {
         let seen = display.intersect(&bar).size;
         seen.width >= px(120.) && seen.height >= px(24.)
     })
-}
-
-/// Lets a script open a given screen to photograph it. Not in release builds.
-#[cfg(debug_assertions)]
-mod dev {
-    use diskusage_core::history::Since;
-    use gpui_kit::{App, Entity, Window};
-
-    use crate::app::{DiskUsage, Screen};
-
-    pub fn screen(view: &Entity<DiskUsage>, window: &mut Window, cx: &mut App) {
-        let Ok(name) = std::env::var("DISKUSAGE_DEV_SCREEN") else {
-            return;
-        };
-        view.update(cx, |app, cx| match name.split_once(':') {
-            Some(("browse", path)) => {
-                app.go(Screen::Browse, window, cx);
-                // "AppData/Local#0#2" also selects two rows.
-                let mut parts = path.split('#');
-                let folder = parts.next().unwrap_or_default();
-                app.browse.path = folder.split('/').map(str::to_owned).collect();
-                app.browse.selection.rows = parts.filter_map(|r| r.parse().ok()).collect();
-            }
-            Some(("changes", since)) => {
-                app.since = match since {
-                    "previous" => Since::Previous,
-                    "day" => Since::Day,
-                    "month" => Since::Month,
-                    _ => Since::Week,
-                };
-                app.go(Screen::Changes, window, cx);
-            }
-            _ => match name.as_str() {
-                "browse" => app.go(Screen::Browse, window, cx),
-                "add" => app.open_picker(window, cx),
-                "scan" => app.scan_current(window, cx),
-                _ => {}
-            },
-        });
-    }
 }

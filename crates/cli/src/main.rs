@@ -2,11 +2,13 @@
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
+use diskusage_core::cleanup::{self, Level, Protection};
 use diskusage_core::history::{self, Change, Since};
 use diskusage_core::platform::{self, DriveKind};
 use diskusage_core::scan::{self, Progress, Scan};
@@ -37,6 +39,8 @@ enum Command {
         #[arg(long)]
         save: bool,
     },
+    /// Những thứ dọn được và được bảo vệ trong một thư mục. Chỉ xem, không dọn
+    Suggest { path: PathBuf },
     /// Các lần quét đã lưu của một thư mục
     History { path: PathBuf },
     /// So lần quét mới nhất với một lần trước đó
@@ -74,9 +78,36 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Scan { path, top, save } => scan(&path, top, save),
+        Command::Suggest { path } => suggest(&path),
         Command::History { path } => history(&path),
         Command::Diff { path, since } => diff(&path, since.into()),
     }
+}
+
+fn suggest(path: &Path) -> Result<()> {
+    let scan = scan::scan(path, &Progress::default())?;
+    let started = Instant::now();
+    let folders = platform::known_folders()?;
+    let guard = Arc::new(Protection::new(&folders, &paths::data_dir()?));
+    let root = scan.root.to_string_lossy();
+    let env = |name: &str| std::env::var_os(name);
+    let now = SystemTime::now();
+    let advice = cleanup::advise(guard, &folders, &env, &root, &scan.tree, now);
+    let took = started.elapsed();
+    for level in Level::ALL {
+        println!("{level:?}: {}", format::bytes(advice.total(level)));
+        for s in advice.suggestions.iter().filter(|s| s.level == level) {
+            let size = format::bytes(s.item.size);
+            println!("  {size:>10}  {}  ({})", s.names.join("\\"), s.title);
+        }
+    }
+    println!("Được bảo vệ:");
+    for kept in &advice.kept {
+        let size = format::bytes(kept.size);
+        println!("  {size:>10}  {}  ({:?})", kept.names.join("\\"), kept.why);
+    }
+    println!("Tìm gợi ý mất {:.2} giây", took.as_secs_f32());
+    Ok(())
 }
 
 fn doctor() -> Result<()> {

@@ -57,6 +57,12 @@ pub fn render(
                 ui::button("scan-here", label, Look::Solid, p)
                     .on_click(cx.listener(|this, _, w, cx| this.scan_current(w, cx))),
             )
+        })
+        .when(!app.settings.schedule.is_on(), |this| {
+            this.child(
+                ui::button("plan", "Bật lịch tự quét", Look::Ghost, p)
+                    .on_click(cx.listener(|this, _, w, cx| this.open_schedule(w, cx))),
+            )
         });
         return scrolling("changes", page.child(ui::title("Thay đổi")).child(empty));
     };

@@ -9,6 +9,7 @@ use std::io;
 use std::ops::ControlFlow;
 use std::path::{Component, Path, PathBuf};
 
+use super::rules::{Kept, MIN_SIZE};
 use crate::platform::{self, EntryKind, KnownFolders};
 use crate::scan::Lister;
 use crate::tree::{Node, NodeKind};
@@ -384,6 +385,15 @@ impl Protection {
         }
     }
 
+    /// The protected things in the tree worth showing, largest first.
+    pub(super) fn kept(&self, survey: &Survey, tree: &Node) -> Vec<Kept> {
+        let mut kept = Vec::new();
+        let mut path = survey.root.clone();
+        collect(tree, &mut path, &mut Vec::new(), survey, &mut kept);
+        kept.sort_by_key(|k| std::cmp::Reverse(k.size));
+        kept
+    }
+
     /// For a path from the tree, given its parts below the scanned root.
     pub fn shield(&self, survey: &Survey, below: &[impl AsRef<str>]) -> Option<Shield> {
         let mut path = survey.root.clone();
@@ -423,6 +433,31 @@ impl Survey {
         if known.inside && !shield.inside {
             *known = shield;
         }
+    }
+}
+
+fn collect(
+    node: &Node,
+    path: &mut Names,
+    names: &mut Vec<String>,
+    survey: &Survey,
+    kept: &mut Vec<Kept>,
+) {
+    let folders = node.children.iter().filter(|c| c.size >= MIN_SIZE);
+    for child in folders.filter(|c| c.kind != NodeKind::Other) {
+        path.push(child.name.to_lowercase());
+        names.push(child.name.clone());
+        match survey.found.get(path.as_slice()) {
+            Some(shield) if !shield.inside && shield.why != Why::Root => kept.push(Kept {
+                names: names.clone(),
+                size: child.size,
+                why: shield.why,
+            }),
+            Some(_) => collect(child, path, names, survey, kept),
+            None => {}
+        }
+        names.pop();
+        path.pop();
     }
 }
 

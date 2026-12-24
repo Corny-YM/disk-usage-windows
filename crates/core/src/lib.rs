@@ -2,6 +2,7 @@
 //!
 //! See `docs/specs/01-kien-truc.md` for the modules still to come.
 
+pub mod background;
 pub mod cleanup;
 pub mod format;
 pub mod history;

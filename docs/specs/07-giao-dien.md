@@ -35,7 +35,7 @@ Phần trăm đã dùng, dung lượng trống, mức tăng trong 7 ngày, thanh
 Bảng thư mục và file, lớn nhất trước.
 
 - Bấm đúp hoặc Enter để vào thư mục. Alt+↑, Backspace hoặc nút mũi tên để lên. Đường dẫn bấm được.
-- Bấm để chọn, Ctrl+bấm chọn thêm, Shift+bấm chọn dải, Ctrl+A chọn hết. Mục được bảo vệ và mục gộp không chọn được để xoá.
+- Bấm để chọn, Ctrl+bấm chọn thêm, Shift+bấm chọn dải, Ctrl+A chọn hết. Mục gộp không chọn được. Chọn trúng mục được bảo vệ thì nút chuyển vào Thùng rác tắt và nói lý do.
 - Bảng dùng danh sách ảo, chịu được 10.000 dòng.
 - Dữ liệu từ lần quét trước chỉ có thư mục lớn. Ở mức thấp nhất hiện "Quét lại để xem chi tiết" kèm nút quét.
 - Chuột phải: Mở trong Explorer, Sao chép đường dẫn, Chuyển vào Thùng rác.
@@ -54,6 +54,7 @@ Bốn thẻ thư mục theo mức an toàn, danh sách của thẻ đang mở, t
 - Mở màn thì chọn sẵn nhóm An toàn và không chọn gì ở hai nhóm kia. Ảnh vẽ cảnh người dùng đã chọn thêm.
 - Lựa chọn giữ nguyên khi chuyển thẻ. Thanh tổng cộng mọi thẻ.
 - Thẻ Được bảo vệ chỉ để xem, không có ô chọn.
+- Bàn phím trong danh sách: ↑ ↓ để đi, Space để chọn, Enter để mở mục đó ở màn Duyệt, Ctrl+A chọn cả nhóm.
 - Không có gợi ý: "Không có gì cần dọn".
 - Dữ liệu không phải từ lần quét trong phiên này thì yêu cầu quét lại trước khi dọn.
 

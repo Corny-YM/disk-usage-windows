@@ -132,6 +132,11 @@ pub fn save(data_dir: &Path, settings: &Settings) -> Result<()> {
 }
 
 impl Schedule {
+    /// Switched on, with everything a scan needs.
+    pub fn is_on(&self) -> bool {
+        self.enabled && !self.hours.is_empty() && !self.places.is_empty()
+    }
+
     fn tidy(&mut self) {
         self.hours.retain(|&h| h < 24);
         self.hours.sort_unstable();

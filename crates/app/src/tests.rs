@@ -1,10 +1,13 @@
 //! Drives the whole window with the keyboard, over temporary folders.
 
-use std::fs;
-use std::path::Path;
+use std::fs::{self, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
+use diskusage_core::cleanup::RecycleError;
 use diskusage_core::platform;
-use diskusage_core::settings::{self, Settings};
+use diskusage_core::settings::{self, Schedule, Settings};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -12,11 +15,15 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 
-use crate::app::{DiskUsage, Screen};
+use crate::app::{DiskUsage, Registrar, Screen};
+use crate::cleaning::{Ability, Stage};
+use crate::dev::folders_of;
 use crate::ui::HEARD;
 use crate::{is_reachable, shell, theme};
 
 struct Bench<'a> {
+    /// Every schedule Windows was asked to follow.
+    told: Arc<Mutex<Vec<Schedule>>>,
     /// `data` is the app's own folder, `place` the one it scans.
     tmp: TempDir,
     window: WindowHandle<Root>,
@@ -45,6 +52,8 @@ fn root_of(path: &Path) -> String {
 }
 
 fn open(tmp: TempDir, places: Vec<String>, cx: &mut TestAppContext) -> Bench<'_> {
+    // The user is made up too: their profile is the place.
+    let folders = folders_of(&tmp.path().join("place"));
     let data = tmp.path().join("data");
     if !places.is_empty() {
         let settings = Settings {
@@ -58,14 +67,25 @@ fn open(tmp: TempDir, places: Vec<String>, cx: &mut TestAppContext) -> Bench<'_>
         theme::follow_system(None, cx);
         shell::bind_keys(cx);
     });
+    // Remembers what it is told instead of telling Windows.
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let teller = told.clone();
+    let scheduler: Registrar = Arc::new(move |schedule: &Schedule| {
+        teller.lock().unwrap().push(schedule.clone());
+        if schedule.hours.contains(&23) {
+            anyhow::bail!("không nhận 23 giờ");
+        }
+        Ok(())
+    });
     let mut app = None;
     let window = cx.open_window(size(px(1120.), px(720.)), |window, cx| {
-        let view = cx.new(|cx| DiskUsage::new(data, window, cx));
+        let view = cx.new(|cx| DiskUsage::new(data, Some(folders), Some(scheduler), window, cx));
         app = Some(view.clone());
         Root::new(view, window, cx)
     });
     cx.run_until_parked();
     let mut bench = Bench {
+        told,
         tmp,
         window,
         app: app.unwrap(),
@@ -222,6 +242,156 @@ fn everything_works_without_a_mouse(cx: &mut TestAppContext) {
     assert_eq!(b.screen(), Screen::Drive);
 }
 
+/// A user with crash dumps and a cache to clean, and a browser to leave alone.
+fn user() -> TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let local = tmp.path().join(r"place\AppData\Local");
+    for (folder, mib) in [
+        ("CrashDumps", 11),
+        ("npm-cache", 13),
+        (r"Google\Chrome\User Data", 12),
+        (r"..\..\source", 2),
+    ] {
+        let folder = local.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("file.bin"), vec![1; mib * MIB]).unwrap();
+    }
+    tmp
+}
+
+fn scanned_user(cx: &mut TestAppContext) -> (Bench<'_>, PathBuf, Tidy) {
+    let tmp = user();
+    let place = root_of(&tmp.path().join("place"));
+    let tidy = Tidy(place.clone().into());
+    let mut bench = open(tmp, vec![place.clone()], cx);
+    bench.press("ctrl-r");
+    (bench, Path::new(&place).join(r"AppData\Local"), tidy)
+}
+
+/// Takes what a test moved out of the Recycle Bin again, and nothing else.
+struct Tidy(PathBuf);
+
+impl Drop for Tidy {
+    fn drop(&mut self) {
+        let mut items = trash::os_limited::list().unwrap_or_default();
+        items.retain(|item| item.original_parent.starts_with(&self.0));
+        let _ = trash::os_limited::purge_all(items);
+    }
+}
+
+#[gpui_kit::test]
+fn cleaning_without_a_mouse(cx: &mut TestAppContext) {
+    let (mut b, local, _tidy) = scanned_user(cx);
+    let titles = |app: &DiskUsage| -> Vec<String> {
+        let ticked = app.ticked();
+        ticked.iter().map(|s| s.title.clone()).collect()
+    };
+    b.tab_to("invite");
+    b.press("enter");
+    assert_eq!(b.screen(), Screen::Clean);
+    // The safe ones are ticked from the start, nothing else is.
+    assert_eq!(b.read(titles), ["Bản ghi lỗi ứng dụng"]);
+    b.press("down space");
+    assert!(b.read(titles).is_empty() && !b.shows("recycle"));
+    b.press("space");
+    b.tab_to("tab-rebuildable");
+    b.press("enter");
+    b.tab_to("tick-all");
+    b.press("enter");
+    assert_eq!(b.read(titles), ["Bản ghi lỗi ứng dụng", "Cache npm"]);
+
+    b.tab_to("recycle");
+    b.press("enter");
+    let stage = |app: &DiskUsage| app.dialog.as_ref().map(|d| d.stage);
+    assert_eq!(b.read(stage), Some(Stage::Ready));
+    // On the harmless button, and Tab stays in the dialog.
+    assert!(b.focused("cancel"));
+    b.press("tab");
+    assert!(b.focused("confirm"));
+    b.press("tab");
+    assert!(b.focused("cancel"));
+    b.press("shift-tab");
+    assert!(b.focused("confirm"));
+    b.press("ctrl-1");
+    assert_eq!(b.screen(), Screen::Clean);
+    b.press("escape");
+    assert_eq!(b.read(stage), None);
+    assert!(local.join("CrashDumps").exists() && local.join("npm-cache").exists());
+
+    b.press("delete tab enter");
+    assert_eq!(b.read(stage), Some(Stage::Done));
+    b.read(|app| {
+        let dialog = app.dialog.as_ref().unwrap();
+        assert!(dialog.kept.is_empty(), "{:?}", dialog.kept);
+        assert_eq!(dialog.moving().count(), 2);
+        let tree = &app.place().unwrap().overview.as_ref().unwrap().tree;
+        assert_eq!(tree.size, 14 * MIB as u64);
+        assert!(app.ticked().is_empty());
+    });
+    assert!(!local.join("CrashDumps").exists() && !local.join("npm-cache").exists());
+    assert!(local.join(r"Google\Chrome\User Data\file.bin").exists());
+    assert!(b.focused("done"));
+    b.press("enter");
+    assert_eq!(b.read(stage), None);
+    // The protected ones are still there to look at, without a box to tick.
+    b.tab_to("tab-kept");
+    b.press("enter");
+    assert_eq!(b.read(|app| app.kept().len()), 1);
+    assert!(!b.shows("tick-all"));
+}
+
+#[gpui_kit::test]
+fn what_is_in_use_can_be_tried_again(cx: &mut TestAppContext) {
+    let (mut b, local, _tidy) = scanned_user(cx);
+    let dumps = local.join("CrashDumps");
+    let open = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(dumps.join("file.bin"))
+        .unwrap();
+    b.press("ctrl-4 delete tab enter");
+    let kept = |app: &DiskUsage| app.dialog.as_ref().unwrap().kept.clone();
+    assert!(matches!(b.read(kept)[..], [(0, RecycleError::InUse(_))]));
+    assert!(dumps.join("file.bin").exists());
+    drop(open);
+    b.tab_to("retry-moving");
+    b.press("enter");
+    assert!(b.read(kept).is_empty());
+    assert!(!dumps.exists());
+}
+
+#[gpui_kit::test]
+fn browsing_respects_protection(cx: &mut TestAppContext) {
+    let (mut b, local, _tidy) = scanned_user(cx);
+    b.press("ctrl-2 down");
+    assert_eq!(b.selected(), ["AppData"]);
+    assert!(matches!(
+        b.read(DiskUsage::can_recycle_selected),
+        Ability::No(why) if why.contains("bảo vệ")
+    ));
+    b.press("delete");
+    assert!(b.read(|app| app.dialog.is_none() && app.notice.is_some()));
+    b.press("escape down");
+    assert_eq!(b.selected(), ["source"]);
+    assert_eq!(b.read(DiskUsage::can_recycle_selected), Ability::Yes);
+    b.press("delete tab enter enter");
+    assert!(b.read(|app| app.dialog.is_none()));
+    assert!(!local.join(r"..\..\source").exists());
+    assert_eq!(b.read(|app| app.folder().unwrap().children.len()), 1);
+
+    // An older scan is only to look at.
+    let app = b.app.clone();
+    app.update(b.cx, |app, _| app.places[0].live = false);
+    b.press("down");
+    assert!(matches!(
+        b.read(DiskUsage::can_recycle_selected),
+        Ability::No(why) if why.contains("Quét lại")
+    ));
+    b.press("ctrl-4 delete");
+    assert!(b.read(|app| app.dialog.is_none()));
+    b.tab_to("scan-here");
+}
+
 #[gpui_kit::test]
 fn the_mouse_selects_like_explorer(cx: &mut TestAppContext) {
     let mut b = scanned(cx);
@@ -242,6 +412,59 @@ fn the_mouse_selects_like_explorer(cx: &mut TestAppContext) {
     // The keyboard goes on from there.
     b.press("down");
     assert_eq!(b.selected(), ["three.bin"]);
+}
+
+#[gpui_kit::test]
+fn a_schedule_is_saved_once_it_makes_sense(cx: &mut TestAppContext) {
+    let mut b = scanned(cx);
+    let place = b.read(|app| app.places[0].root.clone());
+    // Told once at the start, about no schedule.
+    assert_eq!(*b.told.lock().unwrap(), [Schedule::default()]);
+    b.tab_to("nav-schedule");
+    b.press("enter");
+    assert_eq!(b.screen(), Screen::Schedule);
+    assert!(!b.read(DiskUsage::can_save_schedule));
+    b.tab_to("schedule-on");
+    b.press("space");
+    assert_eq!(b.read(|app| app.plan.draft.hours.clone()), [9, 21]);
+    b.tab_to("hour-9");
+    b.press("enter");
+    b.tab_to("hour-21");
+    b.press("enter");
+    // On, but never: not to be saved.
+    assert!(!b.read(DiskUsage::can_save_schedule));
+    b.tab_to("hour-23");
+    b.press("enter");
+    b.tab_to("save-schedule");
+    b.press("enter");
+    // Windows would not have it: everything stays as chosen.
+    b.read(|app| {
+        assert!(app.plan.error.as_ref().unwrap().contains("23 giờ"));
+        assert_eq!(app.plan.draft.hours, [23]);
+        assert!(!app.settings.schedule.enabled && app.can_save_schedule());
+    });
+    b.tab_to("hour-23");
+    b.press("enter");
+    b.tab_to("hour-7");
+    b.press("enter");
+    b.tab_to("battery");
+    b.press("space");
+    b.tab_to("save-schedule");
+    b.press("enter");
+    let expected = Schedule {
+        enabled: true,
+        hours: vec![7],
+        places: vec![place],
+        skip_on_battery: false,
+        ..Schedule::default()
+    };
+    assert_eq!(b.told.lock().unwrap().last(), Some(&expected));
+    let data = b.tmp.path().join("data");
+    assert_eq!(settings::load(&data).unwrap().settings.schedule, expected);
+    assert!(!b.read(DiskUsage::can_save_schedule));
+    b.tab_to("auto-0");
+    b.press("space");
+    assert!(b.read(|app| app.schedule_changed() && !app.can_save_schedule()));
 }
 
 #[gpui_kit::test]

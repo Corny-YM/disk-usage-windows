@@ -2,17 +2,19 @@
 //! the screen modules.
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use diskusage_core::cleanup;
 use diskusage_core::history::Since;
 use diskusage_core::job::{self, JobError};
 use diskusage_core::overview::{self, Comparison, Overview};
-use diskusage_core::platform::{self, Volume};
+use diskusage_core::platform::{self, KnownFolders, Volume};
 use diskusage_core::scan::{Finished, Progress, Scan, ScanError};
-use diskusage_core::settings::{self, Settings, WindowPlace};
+use diskusage_core::settings::{self, Schedule, Settings, WindowPlace};
 use diskusage_core::store::{Snapshot, Store, Trigger};
 use diskusage_core::tree::{Node, NodeKind};
 use gpui_kit::{
@@ -20,7 +22,9 @@ use gpui_kit::{
     Subscription, UniformListScrollHandle, Window, WindowBounds, actions,
 };
 
+use crate::cleaning::{Clean, Dialog, Offers, Tab};
 use crate::model::{self, Offer};
+use crate::schedule::{self, Plan};
 use crate::selection::Selection;
 use crate::theme;
 
@@ -32,6 +36,7 @@ actions!(
         GoDrive,
         GoBrowse,
         GoChanges,
+        GoClean,
         FolderUp,
         OpenRow,
         SelectAll,
@@ -42,6 +47,10 @@ actions!(
         RowDownExtend,
         RowFirst,
         RowLast,
+        ToggleRow,
+        RecycleSelected,
+        NextButton,
+        PreviousButton,
     ]
 );
 
@@ -52,6 +61,8 @@ pub enum Screen {
     Drive,
     Browse,
     Changes,
+    Clean,
+    Schedule,
     Scanning,
 }
 
@@ -60,10 +71,13 @@ pub struct Place {
     pub root: String,
     /// `None` while its drive is away.
     pub volume: Option<Volume>,
+    /// False when the user turned the Recycle Bin off, or there is none.
+    pub has_bin: bool,
     pub overview: Option<Overview>,
     /// The tree is from a scan of this session: complete, and safe to act on.
     pub live: bool,
     pub loading: bool,
+    pub offers: Offers,
 }
 
 impl Place {
@@ -71,9 +85,11 @@ impl Place {
         Self {
             root,
             volume: None,
+            has_bin: true,
             overview: None,
             live: false,
             loading: true,
+            offers: Offers::default(),
         }
     }
 
@@ -83,6 +99,11 @@ impl Place {
 
     pub fn is_drive(&self) -> bool {
         model::drive_letter(&self.root).is_some()
+    }
+
+    pub fn set_volume(&mut self, present: Option<Present>) {
+        self.has_bin = present.as_ref().is_none_or(|p| p.has_bin);
+        self.volume = present.map(|p| p.volume);
     }
 }
 
@@ -122,8 +143,17 @@ pub struct Picker {
     pub offers: Option<Vec<Offer>>,
 }
 
+/// Makes the task of Windows match a schedule. Slow.
+pub type Registrar = Arc<dyn Fn(&Schedule) -> anyhow::Result<()> + Send + Sync>;
+
 pub struct DiskUsage {
-    data_dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
+    /// `None` when Windows would not say; then nothing can be cleaned.
+    pub folders: Option<Arc<KnownFolders>>,
+    /// Tells Windows about a schedule. `None` when that cannot work.
+    pub(crate) scheduler: Option<Registrar>,
+    /// How to read environment variables.
+    pub(crate) env: fn(&str) -> Option<OsString>,
     pub settings: Settings,
     /// False when the file could not be read; then it is never written either.
     can_save: bool,
@@ -139,6 +169,11 @@ pub struct DiskUsage {
     queue: VecDeque<String>,
     pub picker: Picker,
     pub browse: Browse,
+    pub clean: Clean,
+    pub plan: Plan,
+    pub dialog: Option<Dialog>,
+    /// How many dialogs there have been.
+    pub(crate) dialogs: u64,
     pub since: Since,
     pub animate: bool,
     pub focus: FocusHandle,
@@ -147,13 +182,20 @@ pub struct DiskUsage {
 }
 
 enum Outcome {
-    Done(Box<Overview>, Option<String>),
+    /// With a copy of the tree to look for things to clean in.
+    Done(Box<Overview>, Node, Option<String>),
     Cancelled,
     Failed(String),
 }
 
 impl DiskUsage {
-    pub fn new(data_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        data_dir: PathBuf,
+        folders: Option<KnownFolders>,
+        scheduler: Option<Registrar>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (settings, notice, can_save) = match settings::load(&data_dir) {
             Ok(loaded) if loaded.was_damaged => (
                 loaded.settings,
@@ -177,6 +219,9 @@ impl DiskUsage {
         let list_focus = cx.focus_handle().tab_stop(true);
         let mut this = Self {
             data_dir,
+            folders: folders.map(Arc::new),
+            scheduler,
+            env: |name| std::env::var_os(name),
             can_save,
             places: settings.places.iter().cloned().map(Place::new).collect(),
             settings,
@@ -189,6 +234,10 @@ impl DiskUsage {
             queue: VecDeque::new(),
             picker: Picker::default(),
             browse: Browse::default(),
+            clean: Clean::default(),
+            plan: Plan::default(),
+            dialog: None,
+            dialogs: 0,
             since: Since::Week,
             animate: platform::animations_enabled(),
             focus: cx.focus_handle(),
@@ -201,6 +250,7 @@ impl DiskUsage {
         for i in 0..this.places.len() {
             this.load_place(this.places[i].root.clone(), cx);
         }
+        this.sync_schedule(cx);
         window.focus(&this.focus, cx);
         // "2 giờ trước" would otherwise go stale in an idle window.
         cx.spawn(async move |this, cx| {
@@ -231,6 +281,7 @@ impl DiskUsage {
     pub fn select_place(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.current = index;
         self.browse = Browse::default();
+        self.clean = Clean::default();
         let screen = match self.screen {
             Screen::Pick | Screen::Scanning => Screen::Drive,
             other => other,
@@ -245,21 +296,187 @@ impl DiskUsage {
         let work = cx.background_spawn(async move {
             let volume = present_volume(&wanted);
             let overview = Store::open(&data_dir).and_then(|store| overview::load(&store, &wanted));
-            (volume, overview)
+            let copy = overview
+                .as_ref()
+                .ok()
+                .and_then(|o| Some(o.as_ref()?.tree.clone()));
+            (volume, overview, copy)
         });
         cx.spawn(async move |this, cx| {
-            let (volume, overview) = work.await;
+            let (volume, overview, copy) = work.await;
             this.update(cx, |this, cx| {
                 let Some(place) = this.places.iter_mut().find(|p| p.root == root) else {
                     return;
                 };
-                place.volume = volume;
+                place.set_volume(volume);
                 place.loading = false;
                 match overview {
                     // A scan that ended meanwhile knows better.
-                    Ok(overview) if !place.live => place.overview = overview,
+                    Ok(overview) if !place.live => {
+                        place.overview = overview;
+                        if let Some(copy) = copy {
+                            this.look_for_offers(&root, copy, cx);
+                        }
+                    }
                     Ok(_) => {}
                     Err(e) => this.notice = Some(format!("{e:#}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // The schedule
+
+    /// The app may have been moved, or the task removed by hand.
+    fn sync_schedule(&mut self, cx: &mut Context<Self>) {
+        let Some(scheduler) = self.scheduler.clone().filter(|_| self.can_save) else {
+            return;
+        };
+        let schedule = self.settings.schedule.clone();
+        let work = cx.background_spawn(async move { scheduler(&schedule) });
+        cx.spawn(async move |this, cx| {
+            let Err(e) = work.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                // Without a schedule nobody misses anything.
+                if this.settings.schedule.is_on() {
+                    this.notice = Some(format!("Lịch tự quét có thể không chạy. {e:#}"));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn open_schedule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.plan = Plan {
+            draft: self.settings.schedule.clone(),
+            last: std::mem::take(&mut self.plan.last),
+            ..Plan::default()
+        };
+        let roots: Vec<String> = self.places.iter().map(|p| p.root.clone()).collect();
+        let data_dir = self.data_dir.clone();
+        let work = cx.background_spawn(async move {
+            let store = Store::open(&data_dir).ok()?;
+            let last = roots.into_iter().filter_map(|root| {
+                let all = store.snapshots(&root).ok()?;
+                let last = all.iter().find(|s| s.trigger == Trigger::Schedule)?;
+                Some((root, last.finished_at))
+            });
+            Some(last.collect::<Vec<_>>())
+        });
+        cx.spawn(async move |this, cx| {
+            if let Some(last) = work.await {
+                this.update(cx, |this, cx| {
+                    this.plan.last = last;
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+        self.go(Screen::Schedule, window, cx);
+    }
+
+    fn change_plan(&mut self, change: impl FnOnce(&mut Schedule), cx: &mut Context<Self>) {
+        if !self.plan.saving {
+            change(&mut self.plan.draft);
+            self.plan.error = None;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_schedule(&mut self, cx: &mut Context<Self>) {
+        let place = self.place().map(|p| p.root.clone());
+        self.change_plan(
+            |draft| {
+                draft.enabled = !draft.enabled;
+                // Something sensible to start from.
+                if draft.enabled && draft.hours.is_empty() && draft.places.is_empty() {
+                    draft.hours = vec![9, 21];
+                    draft.places.extend(place);
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_hour(&mut self, hour: u8, cx: &mut Context<Self>) {
+        self.change_plan(
+            |draft| match draft.hours.binary_search(&hour) {
+                Ok(at) => {
+                    draft.hours.remove(at);
+                }
+                Err(at) => draft.hours.insert(at, hour),
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_auto(&mut self, root: &str, cx: &mut Context<Self>) {
+        self.change_plan(
+            |draft| {
+                let before = draft.places.len();
+                draft.places.retain(|place| place != root);
+                if draft.places.len() == before {
+                    draft.places.push(root.to_owned());
+                }
+            },
+            cx,
+        );
+    }
+
+    pub fn toggle_battery(&mut self, cx: &mut Context<Self>) {
+        self.change_plan(|draft| draft.skip_on_battery = !draft.skip_on_battery, cx);
+    }
+
+    pub fn schedule_changed(&self) -> bool {
+        self.plan.draft != self.settings.schedule
+    }
+
+    pub fn can_save_schedule(&self) -> bool {
+        self.schedule_changed()
+            && !self.plan.saving
+            && schedule::missing(&self.plan.draft).is_none()
+    }
+
+    pub fn save_schedule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_save_schedule() {
+            return;
+        }
+        let Some(scheduler) = self.scheduler.clone().filter(|_| self.can_save) else {
+            self.plan.error = Some("Không lưu được cài đặt trong phiên này.".into());
+            cx.notify();
+            return;
+        };
+        self.plan.saving = true;
+        self.plan.error = None;
+        // The button goes dull and takes no more keys.
+        window.focus(&self.focus, cx);
+        cx.notify();
+        let schedule = self.plan.draft.clone();
+        let wanted = schedule.clone();
+        let work = cx.background_spawn(async move { scheduler(&wanted) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            this.update(cx, |this, cx| {
+                this.plan.saving = false;
+                let saved = result.and_then(|()| {
+                    let settings = Settings {
+                        schedule,
+                        ..this.settings.clone()
+                    };
+                    settings::save(&this.data_dir, &settings)?;
+                    this.settings = settings;
+                    Ok(())
+                });
+                if let Err(e) = saved {
+                    this.plan.error = Some(format!("Chưa lưu được. {e:#}"));
                 }
                 cx.notify();
             })
@@ -301,7 +518,7 @@ impl DiskUsage {
         self.screen = screen;
         // The focused button may be gone; keys must keep working.
         let focus = match screen {
-            Screen::Browse => &self.list_focus,
+            Screen::Browse | Screen::Clean => &self.list_focus,
             _ => &self.focus,
         };
         window.focus(&focus.clone(), cx);
@@ -331,8 +548,9 @@ impl DiskUsage {
         self.remember_screen();
         self.picker = Picker::default();
         let have: Vec<String> = self.places.iter().map(|p| p.root.clone()).collect();
+        let profile = self.folders.as_ref().map(|f| f.profile.clone());
         let work = cx.background_spawn(async move {
-            let profile = platform::known_folders()?.profile;
+            let profile = profile.ok_or(std::io::ErrorKind::NotFound)?;
             let profile = platform::canonical(&profile)?;
             let profile = platform::plain(&profile).to_string_lossy().into_owned();
             let volumes = platform::volumes();
@@ -624,7 +842,7 @@ impl DiskUsage {
         &mut self,
         root: String,
         outcome: Outcome,
-        volume: Option<Volume>,
+        volume: Option<Present>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -635,18 +853,22 @@ impl DiskUsage {
         self.scan = None;
         let index = self.places.iter().position(|p| p.root == root);
         match outcome {
-            Outcome::Done(overview, warning) => {
+            Outcome::Done(overview, copy, warning) => {
                 if let Some(index) = index {
                     let place = &mut self.places[index];
                     place.overview = Some(*overview);
-                    place.volume = volume.or(place.volume.take());
+                    if volume.is_some() {
+                        place.set_volume(volume);
+                    }
                     place.live = true;
                     place.loading = false;
                     if index == self.current {
                         self.browse.selection.clear();
+                        self.clean.cursor = None;
                         self.climb_to_existing();
                     }
                 }
+                self.look_for_offers(&root, copy, cx);
                 self.notice = warning.or(self.notice.take());
             }
             Outcome::Failed(reason) => {
@@ -678,7 +900,7 @@ impl DiskUsage {
     }
 
     /// The open folder may be gone after a scan; its nearest parent is not.
-    fn climb_to_existing(&mut self) {
+    pub(crate) fn climb_to_existing(&mut self) {
         while self.folder().is_none() && self.browse.path.pop().is_some() {}
     }
 
@@ -753,7 +975,9 @@ impl DiskUsage {
 
     /// Esc: the topmost thing goes first.
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.notice.is_some() {
+        if self.dialog.is_some() {
+            self.close_dialog(window, cx);
+        } else if self.notice.is_some() {
             self.close_notice(window, cx);
         } else if self.screen == Screen::Pick {
             if !self.places.is_empty() {
@@ -783,6 +1007,17 @@ impl DiskUsage {
         };
         self.open_folder(names, window, cx);
         self.select_named(&last);
+    }
+
+    /// From a row of the cleanup screen to the same thing in its folder.
+    pub fn show_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let names = match self.clean.tab {
+            Tab::Kept => self.kept().get(row).map(|k| k.names.join("/")),
+            _ => self.offered().get(row).map(|s| s.names.join("/")),
+        };
+        if let Some(path) = names {
+            self.show_in_browse(&path, window, cx);
+        }
     }
 
     fn select_named(&mut self, name: &str) {
@@ -874,11 +1109,21 @@ impl Drop for DiskUsage {
     }
 }
 
+/// The drive of a place that is there now.
+pub struct Present {
+    volume: Volume,
+    has_bin: bool,
+}
+
 /// `None` when the drive or the folder is not there now.
-fn present_volume(root: &str) -> Option<Volume> {
+pub fn present_volume(root: &str) -> Option<Present> {
     let root = Path::new(root);
     std::fs::metadata(root).ok()?;
-    platform::volume_of(root).ok()
+    let volume = platform::volume_of(root).ok()?;
+    Some(Present {
+        has_bin: cleanup::has_recycle_bin(&volume),
+        volume,
+    })
 }
 
 fn scan_and_load(data_dir: &Path, root: &str, progress: &Progress) -> Outcome {
@@ -900,7 +1145,8 @@ fn scan_and_load(data_dir: &Path, root: &str, progress: &Progress) -> Outcome {
         },
         _ => unsaved(scan, progress),
     };
-    Outcome::Done(Box::new(overview), warning)
+    let copy = overview.tree.clone();
+    Outcome::Done(Box::new(overview), copy, warning)
 }
 
 /// A scan the history does not have can still be shown.

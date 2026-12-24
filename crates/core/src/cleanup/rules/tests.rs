@@ -52,7 +52,14 @@ fn offers_with(home: &Home, entries: &[(&str, u64)], env: Env<'_>) -> Vec<String
     let tree = tree(home, entries);
     let root = tree.name.clone();
     let now = SystemTime::now();
-    let advice = advise(&home.guard(), &home.folders, env, &root, &tree, now);
+    let advice = advise(
+        Arc::new(home.guard()),
+        &home.folders,
+        env,
+        &root,
+        &tree,
+        now,
+    );
     let mut list: Vec<String> = advice
         .suggestions
         .iter()
@@ -298,11 +305,55 @@ fn totals_per_level() {
     ];
     let tree = tree(&home, &entries);
     let now = SystemTime::now();
-    let guard = home.guard();
-    let advice = advise(&guard, &home.folders, &no_env, &tree.name, &tree, now);
+    let guard = Arc::new(home.guard());
+    let mut advice = advise(guard, &home.folders, &no_env, &tree.name, &tree, now);
     let totals = Level::ALL.map(|level| advice.total(level) / MIB);
     assert_eq!(totals, [50, 0, 40]);
     let first = &advice.suggestions[0];
     assert_eq!(first.names, ["AppData", "Local", "D3DSCache"]);
     assert_eq!(first.item.path, home.folders.local.join("D3DSCache"));
+
+    // What was moved is not offered again, and counts no more.
+    let names = |path: &str| path.split('\\').map(str::to_owned).collect::<Vec<_>>();
+    advice.forget(&names(r"AppData\Local\D3DSCache"), 30 * MIB);
+    advice.forget(&names(r".ollama\models\blobs"), 15 * MIB);
+    advice.forget(&names(r"AppData\Local\CrashDumps\x"), 15 * MIB);
+    let totals = Level::ALL.map(|level| advice.total(level) / MIB);
+    assert_eq!(totals, [0, 0, 25]);
+}
+
+#[test]
+fn protected_things_are_listed() {
+    let home = Home::new();
+    home.file(r"Users\minh\AppData\Local\Google\Chrome\x");
+    let entries = [
+        (r"AppData\Local\Google\Chrome\User Data", 50),
+        (r"AppData\Local\Google\Other", 50),
+        (r"AppData\Roaming\Chat\Local Storage", 20),
+        (r"=AppData\Local\wsl\{1}\ext4.vhdx", 90),
+        (r".ssh", 1),
+        (r"Documents\a", 30),
+    ];
+    let tree = tree(&home, &entries);
+    let now = SystemTime::now();
+    let guard = Arc::new(home.guard());
+    let advice = advise(guard, &home.folders, &no_env, &tree.name, &tree, now);
+    let kept: Vec<_> = advice
+        .kept
+        .iter()
+        .map(|k| (k.names.join("\\"), k.why))
+        .collect();
+    let expected = [
+        (r"AppData\Local\wsl\{1}\ext4.vhdx".to_owned(), Why::Wsl),
+        (r"AppData\Local\Google\Chrome".to_owned(), Why::Browser),
+        (r"AppData\Roaming\Chat".to_owned(), Why::WebData),
+    ];
+    assert_eq!(kept, expected);
+    let google = advice.shield(&["AppData", "Local", "Google"]).unwrap();
+    assert!(google.inside && google.why == Why::Browser);
+    assert!(
+        advice
+            .shield(&["AppData", "Local", "Google", "Other"])
+            .is_none()
+    );
 }

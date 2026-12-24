@@ -14,7 +14,8 @@ use windows::Win32::UI::Shell::{
     COPYENGINE_E_ACCESS_DENIED_SRC, COPYENGINE_E_PATH_NOT_FOUND_SRC,
     COPYENGINE_E_RECYCLE_BIN_NOT_FOUND, COPYENGINE_E_RECYCLE_FORCE_NUKE,
     COPYENGINE_E_RECYCLE_PATH_TOO_LONG, COPYENGINE_E_RECYCLE_SIZE_TOO_BIG,
-    COPYENGINE_E_SHARING_VIOLATION_DEST, COPYENGINE_E_SHARING_VIOLATION_SRC,
+    COPYENGINE_E_SHARING_VIOLATION_DEST, COPYENGINE_E_SHARING_VIOLATION_SRC, SHQUERYRBINFO,
+    SHQueryRecycleBinW,
 };
 use windows::core::{HRESULT, PCWSTR};
 
@@ -81,19 +82,39 @@ pub struct RecycleBin {
     pub turned_off: bool,
     /// Bytes it may hold, when known.
     pub capacity: Option<u64>,
+    /// Bytes in it now.
+    pub used: Option<u64>,
 }
 
 /// Read from where Explorer keeps it. Undocumented, so good for a warning ahead
 /// of time only; [`recycle`] finds out for real.
 pub fn recycle_bin(volume_root: &Path) -> RecycleBin {
+    let used = used(volume_root);
     let Some(id) = volume_id(volume_root) else {
-        return RecycleBin::default();
+        return RecycleBin {
+            used,
+            ..RecycleBin::default()
+        };
     };
     let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{id}");
     RecycleBin {
         turned_off: user_dword(&key, "NukeOnDelete") == Some(1),
         capacity: user_dword(&key, "MaxCapacity").map(|mib| u64::from(mib) << 20),
+        used,
     }
+}
+
+fn used(volume_root: &Path) -> Option<u64> {
+    let root = wide(volume_root.as_os_str());
+    let mut info = SHQUERYRBINFO {
+        cbSize: size_of::<SHQUERYRBINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `root` is null-terminated, `info` tells its own size.
+    unsafe { SHQueryRecycleBinW(PCWSTR(root.as_ptr()), &mut info) }.ok()?;
+    // The structure is packed, so copy the field out.
+    let size = info.i64Size;
+    u64::try_from(size).ok()
 }
 
 /// `{8a3f…}` out of `\\?\Volume{8a3f…}\`.
@@ -155,5 +176,6 @@ mod tests {
         let system = std::env::var("SystemDrive").unwrap() + r"\";
         assert_eq!(volume_id(Path::new(&system)).unwrap().len(), 38);
         assert_eq!(volume_id(Path::new(r"C:\Windows\")), None);
+        assert!(recycle_bin(Path::new(&system)).used.is_some());
     }
 }

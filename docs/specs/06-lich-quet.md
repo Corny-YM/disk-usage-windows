@@ -35,6 +35,7 @@ Một tác vụ duy nhất cho mỗi người dùng, tên `DiskUsage-<tên ngư�
 | `MultipleInstancesPolicy` | `IgnoreNew` |
 | `ExecutionTimeLimit` | `PT1H` |
 | `Priority` | `7` |
+| `StartBoundary` | Lần kế tiếp của giờ đó. Không đặt vào lúc đã qua, để Windows khỏi coi là lỡ giờ và quét ngay khi vừa lưu |
 
 `InteractiveToken` nghĩa là chỉ chạy khi người dùng đang đăng nhập, đổi lại không cần mật khẩu hay quyền quản trị.
 
@@ -48,7 +49,9 @@ Sinh XML rồi gọi `schtasks /Create /TN <tên> /XML <file> /F`. Cách này te
 - Không đọc chữ `schtasks` in ra để suy trạng thái, vì chữ đổi theo ngôn ngữ của Windows. Dùng mã thoát và `/Query /TN <tên> /XML`.
 - Tắt lịch thì `schtasks /Delete /TN <tên> /F`.
 
-Mỗi lần app mở, so tác vụ với `settings.json` và đường dẫn `.exe` hiện tại. Lệch thì sửa lại, ví dụ khi người dùng chuyển app sang chỗ khác.
+Mỗi lần app mở, so tác vụ với `settings.json` và đường dẫn `.exe` hiện tại. Lệch thì sửa lại, ví dụ khi người dùng chuyển app sang chỗ khác. `schtasks` in XML bằng bảng mã cũ nên chữ tiếng Việt bị mất; phần còn lại của đường dẫn phải khớp.
+
+Khi có `DISKUSAGE_DATA_DIR` thì tác vụ mang tên khác, `DiskUsage-<tên người dùng>-thu`, và nhận thêm `--data-dir "<thư mục>"`. Nhờ vậy chạy thử không đụng tới lịch thật.
 
 ## `--background-scan`
 
@@ -65,4 +68,5 @@ Màn hình "Lần gần nhất" đọc từ `history.db`, không đọc từ Tas
 
 - XML đúng với 0, 1 và 24 giờ; có dấu `&` và chữ tiếng Việt trong đường dẫn
 - Đọc và ghi lại `settings.json`, file hỏng, file từ phiên bản mới hơn
+- Một tác vụ thử đăng ký thật với Windows, đọc lại, đổi giờ rồi xoá
 - `--background-scan` không khởi tạo giao diện

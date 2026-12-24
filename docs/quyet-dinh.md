@@ -38,6 +38,8 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Quy tắc dọn dẹp hẹp hơn dự kiến ban đầu (24/12/2026, M4).** Khi đối chiếu tài liệu, vài thư mục hoá ra chứa cả đăng nhập (`ms-playwright\daemon`, `huggingface\token`), và ứng dụng đã cài cũng mang `node_modules`. Quy tắc chỉ lấy phần chắc chắn là cache; chi tiết trong `04-don-dep.md`. Danh sách được bảo vệ chỉ thêm, không bớt.
 
+**Không chuyển thêm khi Thùng rác sắp đầy (24/12/2026, M4).** Windows xoá hẳn đồ cũ nhất để lấy chỗ, tức là app gián tiếp xoá vĩnh viễn. Mục như vậy ở nguyên chỗ cũ.
+
 **Mở lịch sử có thử lại trong 5 giây (24/12/2026, M4).** Lần chuyển SQLite sang WAL không theo `busy_timeout`, nên app và lần quét nền mở cùng lúc có thể gặp "database is locked".
 
 ## Còn mở

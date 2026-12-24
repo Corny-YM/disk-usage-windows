@@ -72,10 +72,10 @@ Spec: `04-don-dep.md`, `05-xoa-an-toan.md`, `06-lich-quet.md`
 - [x] `cleanup::protection` cùng test, làm trước mọi thứ khác
 - [x] `cleanup::rules` cùng test cho từng quy tắc
 - [x] `platform::recycle`, xử lý quá lớn và đang được dùng
-- [ ] Màn Dọn dẹp, hộp xác nhận, hộp kết quả
-- [ ] Nút chuyển vào Thùng rác ở màn Duyệt
+- [x] Màn Dọn dẹp, hộp xác nhận, hộp kết quả
+- [x] Nút chuyển vào Thùng rác ở màn Duyệt
 - [ ] `platform::schedule` và `--background-scan`
-- [ ] Màn Lịch tự quét
+- [x] Màn Lịch tự quét
 
 **Xong khi:** có test chứng minh từng loại dữ liệu được bảo vệ không thể vào Thùng rác, và (người dùng) đặt lịch vài phút sau, đóng app, thấy lần quét mới trong lịch sử mà không có cửa sổ nào bật lên.
 

@@ -68,6 +68,24 @@ impl Node {
         })
     }
 
+    /// Take out the node that `names` lead to, and its size out of every folder
+    /// above it.
+    pub fn remove(&mut self, names: &[impl AsRef<str>]) -> Option<Self> {
+        let (first, rest) = names.split_first()?;
+        let is_first = |c: &Self| c.kind != NodeKind::Other && c.name == first.as_ref();
+        let index = self.children.iter().position(is_first)?;
+        let removed = if rest.is_empty() {
+            self.children.remove(index)
+        } else {
+            let removed = self.children[index].remove(rest)?;
+            self.children.sort_by_key(|c| std::cmp::Reverse(c.size));
+            removed
+        };
+        self.size -= removed.size;
+        self.files -= removed.files;
+        Some(removed)
+    }
+
     /// False when the real name is not valid Unicode. `name` then does not lead
     /// back to the file, so the entry can be shown but not acted on.
     pub fn has_exact_name(&self) -> bool {
@@ -102,6 +120,25 @@ mod tests {
         assert_eq!(tree.find(&[] as &[&str]).unwrap().name, "a");
         assert!(tree.find(&["b", "y"]).is_none());
         assert!(tree.find(&[""]).is_none());
+    }
+
+    #[test]
+    fn removing_takes_the_size_along() {
+        let dir = |name: &str, children| Node::dir(name.into(), children);
+        let deep = dir(
+            "a",
+            vec![Node::file("x".into(), 5), Node::file("y".into(), 2)],
+        );
+        let mut tree = dir("", vec![deep, Node::file("b".into(), 4), Node::other(3, 1)]);
+        assert!(tree.remove(&["a", "z"]).is_none());
+        assert!(tree.remove(&[] as &[&str]).is_none());
+        assert_eq!(tree.remove(&["a", "x"]).unwrap().size, 5);
+        assert_eq!((tree.size, tree.files), (7, 5));
+        // Still the largest first.
+        assert_eq!(tree.children[0].name, "b");
+        assert_eq!(tree.find(&["a"]).unwrap().size, 2);
+        assert_eq!(tree.remove(&["b"]).unwrap().files, 1);
+        assert_eq!((tree.size, tree.children.len()), (3, 2));
     }
 
     #[test]

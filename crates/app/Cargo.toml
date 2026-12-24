@@ -10,12 +10,15 @@ name = "DiskUsage"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 gpui-kit.workspace = true
 diskusage-core.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile = "3"
+# To take what a test moved out of the Recycle Bin again.
+trash = { version = "5.4.2", default-features = false, features = ["coinit_apartmentthreaded"] }
 
 [lints]
 workspace = true

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use diskusage_core::cleanup::{Kept, Level, Shield, Why};
 use diskusage_core::platform::{DriveKind, Volume};
 use diskusage_core::tree::{Node, NodeKind};
 
@@ -184,6 +185,58 @@ pub fn full_path(root: &str, names: &[impl AsRef<str>]) -> String {
     }
 }
 
+pub fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Safe => "An toàn",
+        Level::Rebuildable => "Tái tạo được",
+        Level::Review => "Cần xem lại",
+    }
+}
+
+/// Whose data a protected folder is, as far as its path tells. Many are called
+/// just "Default" or "EBWebView".
+pub fn kept_name(kept: &Kept) -> String {
+    let last = kept.names.last().map_or("", String::as_str);
+    if kept.why == Why::Wsl {
+        return "Ổ ảo WSL".into();
+    }
+    let [app_data, _, below @ ..] = kept.names.as_slice() else {
+        return last.to_owned();
+    };
+    if !app_data.eq_ignore_ascii_case("AppData") {
+        return last.to_owned();
+    }
+    match (kept.why, below) {
+        (_, [folder, package, ..]) if folder.eq_ignore_ascii_case("Packages") => {
+            package.split('_').next().unwrap_or(package).to_owned()
+        }
+        (_, [vendor, product, ..]) if vendor.eq_ignore_ascii_case("Microsoft") => {
+            format!("Microsoft {product}")
+        }
+        (Why::Browser, [vendor, product, ..]) => format!("{vendor} {product}"),
+        (_, [folder, name, ..]) if folder.eq_ignore_ascii_case("Temp") => name.clone(),
+        (_, [name, ..]) => name.clone(),
+        (_, []) => last.to_owned(),
+    }
+}
+
+pub fn kept_reason(why: Why) -> String {
+    match why {
+        Why::Browser => "Hồ sơ, cookie, lịch sử",
+        Why::WebData => "Đăng nhập và dữ liệu của ứng dụng",
+        Why::Wsl => "Toàn bộ hệ thống Linux của bạn",
+        Why::Secrets => "Khoá và đăng nhập",
+        Why::WindowsProfile => "Windows cần để chạy tài khoản của bạn",
+        Why::System => "Windows và chương trình đã cài",
+        Why::OwnData => "Lịch sử quét và cài đặt của app này",
+        Why::Root | Why::OtherUser | Why::Link | Why::CloudOnly | Why::Unreadable => {
+            let shield = Shield { why, inside: false };
+            return shield.to_string();
+        }
+    }
+    .into()
+}
+
 /// Evenly spaced values around `low..=high` for the chart's axis: four lines at
 /// round numbers, the lowest first.
 pub fn axis(low: u64, high: u64) -> [u64; 4] {
@@ -297,6 +350,43 @@ mod tests {
         assert_eq!(place_name(r"C:\Users\minh", Some(&c)), "minh");
         assert_eq!(short_name(r"C:\"), "C:");
         assert_eq!(short_name(r"\\server\share\x"), "x");
+    }
+
+    #[test]
+    fn names_of_protected_things() {
+        let name = |path: &str, why| {
+            kept_name(&Kept {
+                names: path.split('\\').map(str::to_owned).collect(),
+                size: 1,
+                why,
+            })
+        };
+        let web = Why::WebData;
+        for (path, why, expected) in [
+            (
+                r"AppData\Local\Google\Chrome",
+                Why::Browser,
+                "Google Chrome",
+            ),
+            (r"AppData\Local\Mozilla", Why::Browser, "Mozilla"),
+            (
+                r"AppData\Local\Microsoft\Olk\EBWebView",
+                web,
+                "Microsoft Olk",
+            ),
+            (
+                r"AppData\Local\Packages\MSTeams_8we\x\EBWebView",
+                web,
+                "MSTeams",
+            ),
+            (r"AppData\Roaming\discord", web, "discord"),
+            (r"AppData\Local\Steam\htmlcache\Default", web, "Steam"),
+            (r"AppData\Local\wsl\{1}\ext4.vhdx", Why::Wsl, "Ổ ảo WSL"),
+            (r"NTUSER.DAT", Why::WindowsProfile, "NTUSER.DAT"),
+            (r"Windows", Why::System, "Windows"),
+        ] {
+            assert_eq!(name(path, why), expected);
+        }
     }
 
     #[test]

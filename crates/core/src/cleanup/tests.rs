@@ -27,6 +27,7 @@ impl Home {
             personal: personal.map(|name| profile.join(name)).to_vec(),
             system: vec![top.join("Windows"), top.join("Program Files")],
             profiles: top.join("Users"),
+            windows: top.join("Windows"),
             profile,
         };
         for path in [&folders.local, &folders.roaming, &folders.downloads] {
@@ -164,15 +165,37 @@ fn a_file_that_became_a_folder_is_something_else() {
     let mut wanted = item(&path);
     wanted.is_dir = true;
     let now = SystemTime::now();
-    assert_eq!(check(&home.guard(), &wanted, now), Err(RecycleError::Gone));
+    assert_eq!(
+        check(&home.guard(), &wanted, 0, now),
+        Err(RecycleError::Gone)
+    );
     wanted = item(&path);
     wanted.size = u64::MAX;
-    let answer = check(&home.guard(), &wanted, now);
+    let answer = check(&home.guard(), &wanted, 0, now);
     // Only when Windows tells the size of the bin.
     let bin = platform::recycle_bin(&platform::volume_of(&path).unwrap().root);
     if bin.capacity.is_some() && !bin.turned_off {
         assert_eq!(answer, Err(RecycleError::TooLarge));
     }
+}
+
+#[test]
+fn a_full_bin_would_lose_what_is_in_it() {
+    let bin = |used| RecycleBin {
+        turned_off: false,
+        capacity: Some(100),
+        used,
+    };
+    assert_eq!(fits(&bin(Some(30)), 70, 0), Ok(()));
+    assert_eq!(fits(&bin(Some(30)), 71, 0), Err(RecycleError::BinFull));
+    assert_eq!(fits(&bin(Some(30)), 50, 21), Err(RecycleError::BinFull));
+    assert_eq!(fits(&bin(None), 101, 0), Err(RecycleError::TooLarge));
+    let off = RecycleBin {
+        turned_off: true,
+        ..RecycleBin::default()
+    };
+    assert_eq!(fits(&off, 1, 0), Err(RecycleError::NoRecycleBin));
+    assert_eq!(fits(&RecycleBin::default(), u64::MAX, 9), Ok(()));
 }
 
 #[test]
@@ -187,13 +210,13 @@ fn temp_things_must_be_a_day_old_down_to_the_last_file() {
     let all = [file.as_path(), file.parent().unwrap(), folder];
     let aged = |hours| all.iter().for_each(|path| age(path, hours));
     aged(30);
-    assert!(check(&guard, &wanted, now).is_ok());
+    assert!(check(&guard, &wanted, 0, now).is_ok());
     age(&file, 1);
     age(file.parent().unwrap(), 30);
     age(folder, 30);
-    assert_eq!(check(&guard, &wanted, now), Err(RecycleError::Fresh));
+    assert_eq!(check(&guard, &wanted, 0, now), Err(RecycleError::Fresh));
     // A clock that was set back.
     aged(30);
     let before = now - Duration::from_secs(100 * 60 * 60);
-    assert_eq!(check(&guard, &wanted, before), Err(RecycleError::Fresh));
+    assert_eq!(check(&guard, &wanted, 0, before), Err(RecycleError::Fresh));
 }

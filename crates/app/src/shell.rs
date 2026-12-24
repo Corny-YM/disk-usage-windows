@@ -11,19 +11,26 @@ use gpui_kit::{
 };
 
 use crate::app::{
-    DiskUsage, Dismiss, FolderUp, GoBrowse, GoChanges, GoDrive, OpenRow, Place, Quit, RowDown,
-    RowDownExtend, RowFirst, RowLast, RowUp, RowUpExtend, Screen, SelectAll, StartScan,
+    DiskUsage, Dismiss, FolderUp, GoBrowse, GoChanges, GoClean, GoDrive, NextButton, OpenRow,
+    Place, PreviousButton, Quit, RecycleSelected, RowDown, RowDownExtend, RowFirst, RowLast, RowUp,
+    RowUpExtend, Screen, SelectAll, StartScan, ToggleRow,
 };
 use crate::model::{self, Fullness};
 use crate::theme::{self, Palette};
 use crate::ui::{self, glyph};
-use crate::{browse, changes, drive, first_run, scanning};
+use crate::{browse, changes, cleanup, dialog, drive, first_run, scanning, schedule};
 
 pub const LIST: &str = "FileList";
+/// The list of the cleanup screen.
+pub const TICKS: &str = "TickList";
+pub const DIALOG: &str = "RecycleDialog";
 const SIDE: f32 = 232.;
+const TITLE: f32 = 40.;
 
 pub fn bind_keys(cx: &mut App) {
     let list = Some(LIST);
+    let ticks = Some(TICKS);
+    let dialog = Some(DIALOG);
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, None),
         KeyBinding::new("ctrl-r", StartScan, None),
@@ -31,6 +38,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-1", GoDrive, None),
         KeyBinding::new("ctrl-2", GoBrowse, None),
         KeyBinding::new("ctrl-3", GoChanges, None),
+        KeyBinding::new("ctrl-4", GoClean, None),
         KeyBinding::new("alt-up", FolderUp, None),
         KeyBinding::new("backspace", FolderUp, None),
         KeyBinding::new("escape", Dismiss, None),
@@ -42,6 +50,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", RowFirst, list),
         KeyBinding::new("end", RowLast, list),
         KeyBinding::new("ctrl-a", SelectAll, list),
+        KeyBinding::new("delete", RecycleSelected, list),
+        KeyBinding::new("delete", RecycleSelected, ticks),
+        KeyBinding::new("space", ToggleRow, ticks),
+        KeyBinding::new("enter", OpenRow, ticks),
+        KeyBinding::new("up", RowUp, ticks),
+        KeyBinding::new("down", RowDown, ticks),
+        KeyBinding::new("home", RowFirst, ticks),
+        KeyBinding::new("end", RowLast, ticks),
+        KeyBinding::new("ctrl-a", SelectAll, ticks),
+        KeyBinding::new("tab", NextButton, dialog),
+        KeyBinding::new("shift-tab", PreviousButton, dialog),
     ]);
 }
 
@@ -53,6 +72,8 @@ impl Render for DiskUsage {
             Screen::Drive => drive::render(self, &p, window, cx),
             Screen::Browse => browse::render(self, &p, cx),
             Screen::Changes => changes::render(self, &p, window, cx),
+            Screen::Clean => cleanup::render(self, &p, window, cx),
+            Screen::Schedule => schedule::render(self, &p, cx),
             Screen::Scanning => scanning::render(self, &p, window, cx),
         };
         let content = div()
@@ -63,25 +84,45 @@ impl Render for DiskUsage {
             .min_h_0()
             .children(self.notice.clone().map(|text| notice(text, &p, cx)))
             .child(screen);
+        let dialog = self
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog::render(dialog, &p, window, cx));
+        // Shortcuts would change things behind an open dialog.
+        let keys =
+            |this: Div| {
+                this.on_action(cx.listener(|this, _: &StartScan, w, cx| this.scan_current(w, cx)))
+                    .on_action(cx.listener(|this, _: &GoDrive, w, cx| {
+                        this.go_if_ready(Screen::Drive, w, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &GoBrowse, w, cx| {
+                        this.go_if_ready(Screen::Browse, w, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &GoChanges, w, cx| {
+                        this.go_if_ready(Screen::Changes, w, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &GoClean, w, cx| {
+                        this.go_if_ready(Screen::Clean, w, cx)
+                    }))
+                    .on_action(
+                        cx.listener(|this, _: &RecycleSelected, w, cx| match this.screen {
+                            Screen::Browse => this.ask_for_selected(w, cx),
+                            Screen::Clean => this.ask_for_ticked(w, cx),
+                            _ => {}
+                        }),
+                    )
+                    .on_action(cx.listener(|this, _: &FolderUp, w, cx| {
+                        if this.screen == Screen::Browse {
+                            this.folder_up(w, cx);
+                        }
+                    }))
+            };
         div()
             .key_context("DiskUsage")
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &StartScan, w, cx| this.scan_current(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &GoDrive, w, cx| this.go_if_ready(Screen::Drive, w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &GoBrowse, w, cx| this.go_if_ready(Screen::Browse, w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &GoChanges, w, cx| this.go_if_ready(Screen::Changes, w, cx)),
-            )
+            .when(dialog.is_none(), keys)
             .on_action(cx.listener(|this, _: &Dismiss, w, cx| this.dismiss(w, cx)))
-            .on_action(cx.listener(|this, _: &FolderUp, w, cx| {
-                if this.screen == Screen::Browse {
-                    this.folder_up(w, cx);
-                }
-            }))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -94,7 +135,7 @@ impl Render for DiskUsage {
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(p.ink)
-            .child(title_bar(&p, window))
+            .pt(px(TITLE))
             .child(
                 div()
                     .flex()
@@ -104,6 +145,16 @@ impl Render for DiskUsage {
                         this.child(side_bar(self, &p, cx))
                     })
                     .child(content),
+            )
+            .children(dialog)
+            // Last, so that the window can be moved and closed over a dialog.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .child(title_bar(&p, window)),
             )
     }
 }
@@ -135,7 +186,7 @@ fn title_bar(p: &Palette, window: &Window) -> impl IntoElement {
     };
     TitleBar::new()
         .window_controls(false)
-        .h(px(40.))
+        .h(px(TITLE))
         .pl(px(18.))
         .pr(px(0.))
         .bg(p.window_top.opacity(0.))
@@ -193,6 +244,7 @@ fn side_bar(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> Div {
         ("nav-drive", "Ổ đĩa", glyph::DRIVE, Screen::Drive),
         ("nav-browse", "Duyệt", glyph::BROWSE, Screen::Browse),
         ("nav-changes", "Thay đổi", glyph::CHANGES, Screen::Changes),
+        ("nav-clean", "Dọn dẹp", glyph::CLEAN, Screen::Clean),
     ];
     let items = nav.map(|(id, name, icon, screen)| {
         nav_item(id, name, icon, app.screen == screen, p)
@@ -256,6 +308,17 @@ fn side_bar(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> Div {
                         .child("Thêm nơi quét")
                         .on_click(cx.listener(|this, _, w, cx| this.open_picker(w, cx))),
                 ),
+        )
+        .child(
+            nav_item(
+                "nav-schedule",
+                "Lịch tự quét",
+                glyph::CLOCK,
+                app.screen == Screen::Schedule,
+                p,
+            )
+            .flex_none()
+            .on_click(cx.listener(|this, _, w, cx| this.open_schedule(w, cx))),
         )
 }
 

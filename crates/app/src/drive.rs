@@ -1,5 +1,6 @@
 //! How full the drive is, and which folders fill it.
 
+use diskusage_core::cleanup::Level;
 use diskusage_core::format;
 use diskusage_core::history::{MIN_CHANGE, Since};
 use diskusage_core::platform::Volume;
@@ -84,7 +85,68 @@ pub fn render(
         None if place.loading => page,
         None => page.child(not_scanned(app, place, p, cx)),
     };
+    let page = page.children(invite(place, p, cx));
     scrolling("drive", page)
+}
+
+/// The way into the cleanup screen, once there is something to gain.
+fn invite(place: &Place, p: &Palette, cx: &mut Context<DiskUsage>) -> Option<Div> {
+    let advice = place.offers.advice.as_ref()?;
+    let [safe, rebuildable, review] = Level::ALL.map(|level| advice.total(level));
+    if safe + rebuildable + review == 0 || !place.has_bin {
+        return None;
+    }
+    let heading = if safe > 0 {
+        format!("Dọn ngay được {} an toàn", format::bytes(safe))
+    } else {
+        "Có vài thứ dọn được".to_owned()
+    };
+    let detail = if place.live {
+        let part = |size, name| (size > 0).then(|| format!("{} {name}", format::bytes(size)));
+        let rest = [
+            part(rebuildable, "tái tạo được"),
+            part(review, "cần xem lại"),
+        ];
+        let rest: Vec<String> = rest.into_iter().flatten().collect();
+        match (safe > 0, rest.is_empty()) {
+            (true, true) => String::new(),
+            (true, false) => format!("Thêm {}", rest.join(" và ")),
+            (false, _) => rest.join(" và "),
+        }
+    } else {
+        "Tính theo lần quét trước, quét lại để có số đúng".to_owned()
+    };
+    Some(
+        div().flex().flex_1().items_end().child(
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(16.))
+                .py(px(16.))
+                .px(px(22.))
+                .rounded(px(18.))
+                .bg(p.fall_bg)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            ui::one_line(heading)
+                                .text_size(px(17.))
+                                .line_height(px(24.))
+                                .font_weight(FontWeight::BOLD),
+                        )
+                        .when(!detail.is_empty(), |this| {
+                            this.child(ui::one_line(detail).text_size(px(13.)).text_color(p.invite))
+                        }),
+                )
+                .child(
+                    ui::button("invite", "Xem gợi ý dọn dẹp", Look::Solid, p)
+                        .on_click(cx.listener(|this, _, w, cx| this.open_cleanup(w, cx))),
+                ),
+        ),
+    )
 }
 
 /// What Drive, Browse and Changes say about a place without any data.

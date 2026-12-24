@@ -6,11 +6,14 @@ use std::path::Path;
 
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
-use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+use windows::Win32::UI::Shell::{
+    ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems, ShellExecuteW,
 };
-use windows::core::{BOOL, PCWSTR};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW,
+};
+use windows::core::{BOOL, PCWSTR, w};
 
 use super::{io_error, plain, wide};
 
@@ -26,6 +29,28 @@ pub fn reveal(folder: &Path, items: &[impl AsRef<Path>]) -> io::Result<()> {
     let ids: Vec<*const ITEMIDLIST> = items.iter().map(|item| item.0.cast_const()).collect();
     // SAFETY: every id list was made by the Shell and is freed only after this.
     unsafe { SHOpenFolderAndSelectItems(folder.0, Some(&ids), 0) }.map_err(io_error)
+}
+
+/// Show the Recycle Bin in Explorer. Not for the UI thread either.
+pub fn open_recycle_bin() -> io::Result<()> {
+    let _com = Com::new()?;
+    // SAFETY: only constant, null-terminated strings are passed.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            w!("shell:RecycleBinFolder"),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // Documented: anything over 32 is success.
+    if result.0 as usize > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// The Shell's own form of a path.

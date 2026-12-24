@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
-use super::protection::{Protection, Shield, Survey};
+use super::protection::{Protection, Shield, Survey, Why};
 use super::{Item, is_old, newest_change};
 use crate::platform::{self, EntryKind, KnownFolders};
 use crate::scan::Lister;
@@ -44,17 +45,47 @@ pub struct Suggestion {
     pub item: Item,
 }
 
+/// Something protected, to show that the app knows about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub names: Vec<String>,
+    pub size: u64,
+    pub why: Why,
+}
+
 /// Everything the app knows about cleaning one scanned place.
 pub struct Advice {
     /// Largest first within a level, levels in order.
     pub suggestions: Vec<Suggestion>,
-    pub survey: Survey,
+    /// Largest first, without the small ones.
+    pub kept: Vec<Kept>,
+    guard: Arc<Protection>,
+    survey: Survey,
 }
 
 impl Advice {
     pub fn total(&self, level: Level) -> u64 {
         let of_level = self.suggestions.iter().filter(|s| s.level == level);
         of_level.map(|s| s.item.size).sum()
+    }
+
+    /// Why something in the tree is protected, if it is. Only from what the
+    /// scan saw; [`super::check`] has the last word.
+    pub fn shield(&self, names: &[impl AsRef<str>]) -> Option<Shield> {
+        self.guard.shield(&self.survey, names)
+    }
+
+    /// `names`, of the given size, went to the Recycle Bin.
+    pub fn forget(&mut self, names: &[String], size: u64) {
+        self.suggestions.retain_mut(|s| {
+            if s.names.starts_with(names) {
+                return false;
+            }
+            if names.starts_with(&s.names) {
+                s.item.size = s.item.size.saturating_sub(size);
+            }
+            s.item.size >= MIN_SIZE
+        });
     }
 
     /// The level of a suggestion for exactly this path of the tree.
@@ -72,7 +103,7 @@ pub type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 /// Look through a scanned tree. Touches the disk to look for project files and
 /// ages, so not for the UI thread.
 pub fn advise(
-    guard: &Protection,
+    guard: Arc<Protection>,
     folders: &KnownFolders,
     env: Env<'_>,
     root: &str,
@@ -113,7 +144,9 @@ pub fn advise(
             .then_with(|| a.names.cmp(&b.names))
     });
     Advice {
+        kept: guard.kept(&survey, tree),
         suggestions,
+        guard,
         survey,
     }
 }
@@ -707,7 +740,7 @@ impl Files {
     }
 }
 
-fn starts_with(path: &Path, base: &Path) -> bool {
+pub(super) fn starts_with(path: &Path, base: &Path) -> bool {
     let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
     lower(path).starts_with(lower(base))
 }

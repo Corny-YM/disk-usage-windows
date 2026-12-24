@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use diskusage_core::cleanup::Level;
 use diskusage_core::format;
 use diskusage_core::tree::{Node, NodeKind};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
@@ -16,6 +17,7 @@ use crate::app::{
     DiskUsage, OpenRow, Place, RowDown, RowDownExtend, RowFirst, RowLast, RowUp, RowUpExtend,
     SelectAll,
 };
+use crate::cleaning::Ability;
 use crate::drive::not_scanned;
 use crate::model;
 use crate::shell::LIST;
@@ -263,8 +265,9 @@ fn list(app: &DiskUsage, folder: &Node, p: &Palette, cx: &mut Context<DiskUsage>
                 .focus_visible(move |s| s.border_color(accent))
                 .child(rows)
                 .vertical_scrollbar(&app.browse.scroll)
-                .context_menu(move |menu, _, _| {
-                    let (show, copy) = (view.clone(), view.clone());
+                .context_menu(move |menu, _, cx| {
+                    let (show, copy, recycle) = (view.clone(), view.clone(), view.clone());
+                    let ability = view.read(cx).can_recycle_selected();
                     menu.item(
                         PopupMenuItem::new("Mở trong Explorer")
                             .on_click(move |_, _, cx| show.update(cx, DiskUsage::reveal_selected)),
@@ -273,6 +276,15 @@ fn list(app: &DiskUsage, folder: &Node, p: &Palette, cx: &mut Context<DiskUsage>
                         PopupMenuItem::new("Sao chép đường dẫn")
                             .on_click(move |_, _, cx| copy.update(cx, DiskUsage::copy_paths)),
                     )
+                    .when(ability != Ability::Hidden, |menu| {
+                        menu.item(
+                            PopupMenuItem::new("Chuyển vào Thùng rác")
+                                .disabled(ability != Ability::Yes)
+                                .on_click(move |_, window, cx| {
+                                    recycle.update(cx, |app, cx| app.ask_for_selected(window, cx));
+                                }),
+                        )
+                    })
                 }),
         )
         .into_any_element()
@@ -335,6 +347,7 @@ fn row(
             .gap(px(10.))
             .child(icon)
             .child(ui::one_line(name.clone()).when(grouped, |this| this.text_color(p.muted)))
+            .children(label(app, node, p))
             .into_any_element(),
         div()
             .h(px(8.))
@@ -391,6 +404,33 @@ fn row(
     ui::long_name(element, &name)
 }
 
+/// How safe a row is to clean, or why it may not be touched.
+fn label(app: &DiskUsage, node: &Node, p: &Palette) -> Option<Div> {
+    let advice = app.place()?.offers.advice.as_ref()?;
+    if node.kind == NodeKind::Other {
+        return None;
+    }
+    let mut names: Vec<&str> = app.browse.path.iter().map(String::as_str).collect();
+    names.push(&node.name);
+    let (text, color) = if let Some(shield) = advice.shield(&names) {
+        (format!("{shield}, được bảo vệ"), p.muted)
+    } else {
+        let level = advice.level(&names)?;
+        let color = match level {
+            Level::Safe => p.fall,
+            Level::Rebuildable => p.link,
+            Level::Review => p.warn,
+        };
+        (model::level_name(level).to_owned(), color)
+    };
+    Some(
+        ui::one_line(text)
+            .flex_shrink(3.)
+            .text_size(px(12.))
+            .text_color(color),
+    )
+}
+
 fn selection_bar(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> Div {
     let nodes = app.selected_nodes();
     let total: u64 = nodes.iter().map(|n| n.size).sum();
@@ -399,18 +439,31 @@ fn selection_bar(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> D
         format::count(nodes.len() as u64),
         format::bytes(total)
     );
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(10.))
-        .h(px(64.))
-        .pl(px(24.))
-        .pr(px(10.))
-        .rounded(px(32.))
-        .bg(p.card)
-        .shadow(ui::float(p))
-        .child(ui::one_line(text).flex_1().font_weight(FontWeight::BOLD))
+    let ability = app.can_recycle_selected();
+    let why = match &ability {
+        Ability::No(why) => Some(why.clone()),
+        _ => None,
+    };
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .child(ui::one_line(text).font_weight(FontWeight::BOLD))
+        .children(why.map(|why| {
+            ui::one_line(why)
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(p.muted)
+        }));
+    let recycle = ui::button("recycle", "Chuyển vào Thùng rác", Look::Danger, p).px(px(18.));
+    let recycle = match ability {
+        Ability::Hidden => None,
+        Ability::No(_) => Some(ui::disabled(recycle)),
+        Ability::Yes => {
+            Some(recycle.on_click(cx.listener(|this, _, w, cx| this.ask_for_selected(w, cx))))
+        }
+    };
+    ui::floating_bar(p)
+        .child(words)
         .child(
             ui::button("clear", "Bỏ chọn", Look::Ghost, p)
                 .px(px(16.))
@@ -422,4 +475,5 @@ fn selection_bar(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> D
                 .px(px(18.))
                 .on_click(cx.listener(|this, _, _, cx| this.reveal_selected(cx))),
         )
+        .children(recycle)
 }

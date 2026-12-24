@@ -29,6 +29,8 @@ pub struct KnownFolders {
     pub system: Vec<PathBuf>,
     /// Usually `C:\Users`.
     pub profiles: PathBuf,
+    /// Usually `C:\Windows`.
+    pub windows: PathBuf,
 }
 
 pub fn known_folders() -> io::Result<KnownFolders> {
@@ -58,6 +60,7 @@ pub fn known_folders() -> io::Result<KnownFolders> {
         downloads: known_folder(&FOLDERID_Downloads)?,
         personal,
         system: system.iter().map(known_folder).collect::<io::Result<_>>()?,
+        windows: known_folder(&FOLDERID_Windows)?,
         profiles: known_folder(&FOLDERID_UserProfiles)?,
     })
 }

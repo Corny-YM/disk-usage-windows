@@ -15,6 +15,8 @@ pub mod glyph {
     pub const DRIVE: &str = "M5.5 5.5A2 2 0 0 1 7.3 4.3h9.4a2 2 0 0 1 1.8 1.2L21.5 13v4.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V13ZM2.5 13h19M17 16.3h.1";
     pub const BROWSE: &str = "M3 7a2.5 2.5 0 0 1 2.5-2.5h3.7a2 2 0 0 1 1.5.7l1.2 1.4h6.6A2.5 2.5 0 0 1 21 9.1V17a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17Z";
     pub const CHANGES: &str = "M5 20v-6M12 20V4M19 20V10";
+    pub const CLEAN: &str = "M11 4.5 12.7 9a3 3 0 0 0 1.8 1.8l4.5 1.7-4.5 1.7a3 3 0 0 0-1.8 1.8L11 20.5 9.3 16a3 3 0 0 0-1.8-1.8L3 12.5l4.5-1.7A3 3 0 0 0 9.3 9ZM19 3.5v4M21 5.5h-4";
+    pub const CLOCK: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2";
     pub const PLUS: &str = "M12 5v14M5 12h14";
     pub const UP: &str = "M12 19V5M6 11l6-6 6 6";
     pub const BACK: &str = "M19 12H5M11 6l-6 6 6 6";
@@ -73,10 +75,11 @@ pub fn app_mark(p: &Palette) -> Div {
         .child(solid_icon(glyph::FOLDER_FRONT, 18., p.art.small_front).absolute())
 }
 
+/// Drawn inside the button: outside, it would shine through see-through ones.
 pub fn ring(p: &Palette) -> Vec<BoxShadow> {
     vec![
-        shadow(p.window_top, 0., 0., 2.),
-        shadow(p.accent, 0., 0., 4.),
+        shadow(p.window_top, 0., 0., 3.).inset(),
+        shadow(p.accent, 0., 0., 2.).inset(),
     ]
 }
 
@@ -141,6 +144,8 @@ pub enum Look {
     Solid,
     Soft,
     Ghost,
+    /// Moves something to the Recycle Bin.
+    Danger,
 }
 
 pub fn button(id: &'static str, label: impl Into<SharedString>, look: Look, p: &Palette) -> Press {
@@ -150,11 +155,12 @@ pub fn button(id: &'static str, label: impl Into<SharedString>, look: Look, p: &
         // See-through, to stand out on cards as well.
         Look::Soft => (p.ink.opacity(0.08), p.ink),
         Look::Ghost => (p.ink.opacity(0.), p.link),
+        Look::Danger => (p.danger, p.on_danger),
     };
     let hover = match look {
         Look::Ghost => p.hover,
         Look::Soft => p.ink.opacity(0.14),
-        Look::Solid => bg.opacity(0.88),
+        Look::Solid | Look::Danger => bg.opacity(0.88),
     };
     pressable(id, label.clone(), p)
         .flex()
@@ -192,6 +198,21 @@ pub fn check_box(on: bool, p: &Palette) -> Div {
             this.bg(p.solid)
                 .child(line_icon(glyph::CHECK, 16., 3., p.on_solid))
         })
+}
+
+/// Floats at the bottom of a list with what is selected in it.
+pub fn floating_bar(p: &Palette) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .h(px(64.))
+        .pl(px(24.))
+        .pr(px(10.))
+        .rounded(px(32.))
+        .bg(p.card)
+        .shadow(float(p))
 }
 
 pub fn tooltip(

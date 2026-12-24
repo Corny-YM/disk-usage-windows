@@ -6,6 +6,7 @@ mod folders;
 mod in_use;
 mod lock;
 mod recycle;
+mod schtasks;
 mod shell;
 mod volumes;
 
@@ -20,7 +21,8 @@ pub use in_use::programs_using;
 pub use lock::ScanLock;
 pub use recycle::{RecycleBin, recycle_bin};
 pub(crate) use recycle::{RecycleFailure, recycle};
-pub use shell::{animations_enabled, reveal};
+pub use schtasks::{Scheduler, user_name};
+pub use shell::{animations_enabled, open_recycle_bin, reveal};
 pub use volumes::{DriveKind, Volume, volume_of, volumes};
 
 /// The one spelling of a folder used for scanning: absolute, junctions
