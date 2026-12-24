@@ -52,8 +52,9 @@ fn root_of(path: &Path) -> String {
 }
 
 fn open(tmp: TempDir, places: Vec<String>, cx: &mut TestAppContext) -> Bench<'_> {
-    // The user is made up too: their profile is the place.
-    let folders = folders_of(&tmp.path().join("place"));
+    // The user is made up too: their profile is the place. Spelled as Windows
+    // spells profiles: the Temp folder may come as `C:\Users\RUNNER~1\…`.
+    let folders = folders_of(&PathBuf::from(root_of(tmp.path())).join("place"));
     let data = tmp.path().join("data");
     if !places.is_empty() {
         let settings = Settings {
