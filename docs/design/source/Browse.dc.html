@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Duyệt thư mục</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#5c6068;text-decoration:none}a:hover{color:#121316}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;table-layout:fixed}
+.t th{font-weight:400;text-align:left}
+.t thead th{color:#5c6068;font-size:12px;padding:6px 12px;border-bottom:1px solid #dcdee4}
+.t tbody th,.t tbody td{height:40px;padding:0 12px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t tbody th:first-child{border-radius:10px 0 0 10px}.t tbody td:last-child{border-radius:0 10px 10px 0}
+.f{display:flex;align-items:center;gap:10px}
+.b{display:block;height:8px;border-radius:4px;background:#3f8fe0}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: linear-gradient(#ffffff 25%, #ecedf0); color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<dc-import name="Titlebar" hint-size="100%,40px"></dc-import>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<dc-import name="Nav" active="browse" hint-size="232px,680px"></dc-import>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 12px 32px 20px; display: flex; flex-direction: column; gap: 12px">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px">
+<button type="button" aria-label="Lên thư mục cha" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #ffffff; color: #121316; box-shadow: 0 1px 2px rgba(20,24,36,.08), 0 5px 14px rgba(20,24,36,.09); display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button>
+<div style="flex: 1; min-width: 200px">
+<nav aria-label="Đường dẫn" style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px"><a href="Browse.dc.html">C:</a><span style="color: #7a7e87">›</span><a href="Browse.dc.html">Users</a><span style="color: #7a7e87">›</span><a href="Browse.dc.html">minh</a><span style="color: #7a7e87">›</span><a href="Browse.dc.html">AppData</a></nav>
+<h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Local</h1>
+</div>
+<strong style="font-size: 22px; line-height: 28px">96,4 GB</strong>
+</header>
+<table class="t">
+<thead><tr><th scope="col" style="width: 46%">Tên</th><th scope="col" style="width: 26%">Tỉ lệ trong thư mục</th><th scope="col" style="width: 14%; text-align: right">Dung lượng</th><th scope="col" style="width: 14%; text-align: right">Số tệp</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>Docker<span style="color: #8a5208; font-size: 12px">Cần xem lại</span></span></th><td><span class="b" style="width: 100%"></span></td><td style="text-align: right">41,2 GB</td><td style="text-align: right; color: #5c6068">38</td></tr>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>Packages<span style="color: #5c6068; font-size: 12px">Có ổ ảo WSL, được bảo vệ</span></span></th><td><span class="b" style="width: 35.9%"></span></td><td style="text-align: right">14,8 GB</td><td style="text-align: right; color: #5c6068">21.406</td></tr>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>Programs</span></th><td><span class="b" style="width: 23.5%"></span></td><td style="text-align: right">9,7 GB</td><td style="text-align: right; color: #5c6068">64.120</td></tr>
+<tr><th scope="row" style="background: #dbe9f9"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>Temp<span style="color: #17604f; font-size: 12px">An toàn</span></span></th><td style="background: #dbe9f9"><span class="b" style="width: 20.9%"></span></td><td style="background: #dbe9f9; text-align: right">8,6 GB</td><td style="background: #dbe9f9; text-align: right; color: #4a4e57">12.930</td></tr>
+<tr><th scope="row" style="background: #dbe9f9"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>npm-cache<span style="color: #1f56ab; font-size: 12px">Tái tạo được</span></span></th><td style="background: #dbe9f9"><span class="b" style="width: 14.3%"></span></td><td style="background: #dbe9f9; text-align: right">5,9 GB</td><td style="background: #dbe9f9; text-align: right; color: #4a4e57">48.377</td></tr>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>Google<span style="color: #5c6068; font-size: 12px">Dữ liệu trình duyệt, được bảo vệ</span></span></th><td><span class="b" style="width: 12.4%"></span></td><td style="text-align: right">5,1 GB</td><td style="text-align: right; color: #5c6068">9.754</td></tr>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>Microsoft<span style="color: #5c6068; font-size: 12px">Có hồ sơ Edge, được bảo vệ</span></span></th><td><span class="b" style="width: 10.4%"></span></td><td style="text-align: right">4,3 GB</td><td style="text-align: right; color: #5c6068">15.208</td></tr>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>JetBrains</span></th><td><span class="b" style="width: 6.3%"></span></td><td style="text-align: right">2,6 GB</td><td style="text-align: right; color: #5c6068">6.011</td></tr>
+<tr><th scope="row"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4a9fea" d="M2 6.3A2.3 2.3 0 0 1 4.3 4h4.5c.6 0 1.1.2 1.5.6L12 6.2h7.7A2.3 2.3 0 0 1 22 8.5V18a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18Z"></path></svg>ms-playwright<span style="color: #1f56ab; font-size: 12px">Tái tạo được</span></span></th><td><span class="b" style="width: 4.6%"></span></td><td style="text-align: right">1,9 GB</td><td style="text-align: right; color: #5c6068">1.342</td></tr>
+<tr><th scope="row" style="color: #5c6068"><span class="f"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7a7e87" stroke-width="1.5" aria-hidden="true"><path d="M8 6.5V4a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 20 4v12a1.5 1.5 0 0 1-1.5 1.5H16"></path><rect x="4" y="6.5" width="12" height="15" rx="1.5"></rect></svg>Các mục nhỏ hơn</span></th><td><span class="b" style="width: 5.6%; background: #b9c2d0"></span></td><td style="text-align: right">2,3 GB</td><td style="text-align: right; color: #5c6068">7.485</td></tr>
+</tbody>
+</table>
+<section aria-label="Mục đã chọn" style="margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; box-sizing: border-box; min-height: 64px; padding: 10px 10px 10px 24px; border-radius: 32px; background: #ffffff; box-shadow: 0 2px 6px rgba(20,24,36,.1), 0 14px 36px rgba(20,24,36,.16)">
+<strong style="flex: 1 1 160px">2 mục đã chọn, 14,5 GB</strong>
+<button type="button" style="height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: transparent; color: #4a4e57; font: inherit; font-weight: 600">Bỏ chọn</button>
+<button type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #eceef2; color: #121316; font: inherit; font-weight: 600">Mở trong Explorer</button>
+<a href="Confirm.dc.html" style="height: 44px; box-sizing: border-box; padding: 0 20px; border-radius: 22px; background: #c8323e; color: #ffffff; font-weight: 600; display: flex; align-items: center">Chuyển vào Thùng rác</a>
+</section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

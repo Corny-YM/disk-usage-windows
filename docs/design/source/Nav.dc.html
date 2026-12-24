@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Thanh bên</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<nav aria-label="Điều hướng" style="{{ rootStyle }}">
+<a href="Scanning.dc.html" style="{{ scanStyle }}">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z"></path></svg>
+{{ scanLabel }}
+</a>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ items }}" as="i" hint-placeholder-count="4">
+<a href="{{ i.href }}" aria-current="{{ i.cur }}" style="{{ i.style }}">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ i.d }}"></path></svg>
+{{ i.n }}
+</a>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="{{ headStyle }}">Ổ đĩa và thư mục</div>
+<sc-for list="{{ drives }}" as="d" hint-placeholder-count="2">
+<a href="Main.dc.html" style="{{ d.style }}">
+<span style="display: flex; justify-content: space-between; gap: 8px"><span style="font-weight: 600">{{ d.n }}</span><span style="{{ mutedStyle }}">{{ d.s }}</span></span>
+<span style="{{ trackStyle }}"><span style="{{ d.bar }}"></span></span>
+</a>
+</sc-for>
+<a href="FirstRun.dc.html" style="{{ addStyle }}">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+Thêm nơi quét
+</a>
+</div>
+<a href="Schedule.dc.html" aria-current="{{ sched.cur }}" style="{{ sched.style }}">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2"></path></svg>
+Lịch tự quét
+</a>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["disk","browse","changes","cleanup","schedule","scan"],"default":"disk"},"dark":{"editor":"boolean","default":false},"$preview":{"width":232,"height":680}}'>
+class Component extends DCLogic {
+renderVals() {
+const a = this.props.active ?? 'disk', dark = this.props.dark ?? false;
+const ink = dark ? '#f1f2f5' : '#121316', muted = dark ? '#a0a4ad' : '#5c6068', raise = dark ? '#34373f' : '#ffffff', well = dark ? '#3a3d46' : '#dfe1e6';
+const lift = dark ? '0 1px 3px rgba(0,0,0,.35)' : '0 1px 2px rgba(20,24,36,.08), 0 5px 14px rgba(20,24,36,.09)';
+const item = (on) => ({ minHeight: '44px', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '12px', padding: '0 14px', borderRadius: '12px', textDecoration: 'none', color: on ? ink : muted, fontWeight: on ? 600 : 400, background: on ? raise : 'transparent', boxShadow: on ? lift : 'none' });
+const nav = [
+['disk', 'Ổ đĩa', 'Main.dc.html', 'M5.5 5.5A2 2 0 0 1 7.3 4.3h9.4a2 2 0 0 1 1.8 1.2L21.5 13v4.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V13ZM2.5 13h19M17 16.3h.1'],
+['browse', 'Duyệt', 'Browse.dc.html', 'M3 7a2.5 2.5 0 0 1 2.5-2.5h3.7a2 2 0 0 1 1.5.7l1.2 1.4h6.6A2.5 2.5 0 0 1 21 9.1V17a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17Z'],
+['changes', 'Thay đổi', 'Changes.dc.html', 'M5 20v-6M12 20V4M19 20V10'],
+['cleanup', 'Dọn dẹp', 'Cleanup.dc.html', 'M11 4.5 12.7 9a3 3 0 0 0 1.8 1.8l4.5 1.7-4.5 1.7a3 3 0 0 0-1.8 1.8L11 20.5 9.3 16a3 3 0 0 0-1.8-1.8L3 12.5l4.5-1.7A3 3 0 0 0 9.3 9ZM19 3.5v4M21 5.5h-4']
+];
+const bar = (w, c) => ({ display: 'block', width: w, height: '100%', borderRadius: '3px', background: c });
+const drive = (on) => ({ display: 'flex', flexDirection: 'column', gap: '7px', padding: '10px 14px 12px', borderRadius: '12px', textDecoration: 'none', color: ink, fontSize: '13px', background: on ? (dark ? 'rgba(90,160,240,.2)' : 'rgba(63,143,224,.13)') : 'transparent' });
+return {
+rootStyle: { flex: '1 0 232px', maxWidth: '100%', minHeight: '600px', boxSizing: 'border-box', padding: '12px 0 20px 16px', display: 'flex', flexDirection: 'column', gap: '20px', color: ink, font: "400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif" },
+scanStyle: { minHeight: '46px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', borderRadius: '23px', textDecoration: 'none', fontWeight: 600, background: a === 'scan' ? '#dfe1e6' : dark ? '#f4f5f7' : '#121316', color: a === 'scan' || dark ? '#121316' : '#ffffff' },
+scanLabel: a === 'scan' ? 'Đang quét C:' : 'Quét C:',
+items: nav.map(([id, n, href, d]) => ({ n, href, d, cur: a === id ? 'page' : 'false', style: item(a === id) })),
+sched: { cur: a === 'schedule' ? 'page' : 'false', style: { ...item(a === 'schedule'), marginTop: 'auto' } },
+headStyle: { padding: '0 14px', fontSize: '12px', color: muted },
+mutedStyle: { color: muted },
+trackStyle: { display: 'block', height: '6px', borderRadius: '3px', background: well },
+addStyle: { minHeight: '44px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 14px', textDecoration: 'none', color: muted, fontSize: '13px' },
+drives: [
+{ n: 'Windows (C:)', s: '78 GB trống', style: drive(true), bar: bar('84%', dark ? '#d29a45' : '#d98a1f') },
+{ n: 'Data (D:)', s: '419 GB trống', style: drive(false), bar: bar('55%', '#3f8fe0') }
+]
+};
+}
+}
+</script>
+</body>
+</html>

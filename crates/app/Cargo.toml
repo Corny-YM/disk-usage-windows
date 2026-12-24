@@ -1,0 +1,17 @@
+[package]
+name = "diskusage-app"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "DiskUsage"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+diskusage-core.workspace = true
+
+[lints]
+workspace = true

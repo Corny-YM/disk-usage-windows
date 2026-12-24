@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Xác nhận xoá</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#121316;text-decoration:none}a:hover{color:#121316}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; padding: 40px 20px; display: flex; align-items: center; justify-content: center; background: #8f9299; color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<section role="alertdialog" aria-labelledby="t" style="width: 100%; max-width: 480px; box-sizing: border-box; padding: 28px; border-radius: 20px; background: #ffffff; box-shadow: 0 2px 6px rgba(20,24,36,.2), 0 24px 60px rgba(20,24,36,.35); display: flex; flex-direction: column; gap: 16px">
+<h1 id="t" style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Chuyển 6 mục vào Thùng rác?</h1>
+<p style="margin: 0; color: #4a4e57">Bạn có thể khôi phục lại từ Thùng rác. 20,0 GB chỉ được giải phóng khi bạn dọn sạch Thùng rác của ổ C:.</p>
+<div style="border-top: 1px solid #dfe1e6">
+<div style="display: flex; align-items: center; min-height: 40px; border-bottom: 1px solid #dfe1e6"><span style="flex: 1">An toàn, 3 mục</span><strong>10,7 GB</strong></div>
+<div style="display: flex; align-items: center; min-height: 40px; border-bottom: 1px solid #dfe1e6"><span style="flex: 1">Tái tạo được, 2 mục</span><strong>9,3 GB</strong></div>
+<div style="display: flex; align-items: center; min-height: 40px; color: #8a5208"><span style="flex: 1">Quá lớn cho Thùng rác, 1 mục</span><strong>41,2 GB</strong></div>
+</div>
+<div style="padding: 14px 16px; border-radius: 14px; background: #fdf0d9"><strong style="font-weight: 600">Ổ đĩa ảo Docker sẽ được giữ nguyên.</strong> Thùng rác của ổ C: không chứa nổi 41,2 GB và app không xoá vĩnh viễn. Hãy chạy <code style="font: 13px/18px 'Cascadia Mono', Consolas, monospace; background: #ffffff; padding: 1px 6px; border-radius: 5px">docker system prune</code></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<a href="Cleanup.dc.html" style="flex: 1 1 110px; height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 23px; background: #eceef2; font-weight: 600">Huỷ</a>
+<a href="Result.dc.html" style="flex: 2 1 220px; height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 23px; background: #c8323e; color: #ffffff; font-weight: 600">Chuyển 5 mục, 20,0 GB</a>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":560}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

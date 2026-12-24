@@ -1,0 +1,92 @@
+# Kế hoạch
+
+Làm lần lượt từng mốc. Mốc sau chỉ bắt đầu khi mốc trước đạt mọi mục "Xong khi". Đánh dấu `[x]` ngay khi một việc xong và đã kiểm tra.
+
+**Đang ở:** M0
+
+Mục có chữ **(người dùng)** cần người dùng tự thử trên máy. Claude chuẩn bị, hướng dẫn từng bước rồi chờ kết quả, không tự đánh dấu.
+
+## M0. Thử nền tảng
+
+Trả lời một câu hỏi: gpui có dùng được trên Windows không?
+
+- [ ] `cargo build --workspace` chạy trên Windows; sửa lỗi nếu có
+- [ ] fmt, clippy, test sạch trên Windows
+- [ ] `diskusage-cli doctor` in đúng thư mục `%LOCALAPPDATA%\DiskUsage`
+- [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub
+- [ ] (người dùng) Gõ tiếng Việt bằng Unikey và bằng bộ gõ của Windows, dòng "App nhận được" đúng
+- [ ] (người dùng) Chữ rõ ở 100%, 125%, 150%
+- [ ] (người dùng) Nút thu nhỏ, phóng to, đóng, kéo cửa sổ và Snap hoạt động
+- [ ] Bản release không bật cửa sổ console
+- [ ] Ghi kết luận vào `docs/quyet-dinh.md`
+
+**Xong khi:** người dùng xác nhận gõ và nhìn đều ổn. Nếu không ổn, dừng lại, nêu lỗi cụ thể và các lựa chọn.
+
+## M1. Lõi quét
+
+Spec: `01-kien-truc.md`, `02-bo-quet.md`
+
+- [ ] Module `platform` với Known Folder, liệt kê ổ đĩa, dung lượng ổ
+- [ ] `tree`: cây dung lượng
+- [ ] `scan`: liệt kê theo lô, song song, dừng được, báo tiến độ
+- [ ] Junction, hard link, file nén và thưa, đường dẫn dài, thư mục bị chặn
+- [ ] Đường dự phòng `std::fs` cho ổ không phải NTFS
+- [ ] CLI: `diskusage-cli volumes`, `diskusage-cli scan <đường dẫn> --top 20`
+- [ ] Test cho từng trường hợp trong bảng của spec
+- [ ] Đo thời gian quét thư mục người dùng bằng bản release, ghi vào `docs/quyet-dinh.md`
+
+**Xong khi:** tổng của một thư mục thử lệch dưới 1% so với "Size on disk" trong Properties của Explorer, và (người dùng) quét OneDrive không làm file nào bị tải về.
+
+## M2. Lịch sử và so sánh
+
+Spec: `03-lich-su.md`
+
+- [ ] `settings.json`: nơi quét và lịch
+- [ ] `store`: SQLite, lưu và đọc lại một lần quét
+- [ ] `history`: mốc so sánh, thư mục thay đổi, thu gọn về thư mục gây ra thay đổi
+- [ ] CLI: `history`, `diff`
+- [ ] Test với dữ liệu tạo sẵn cho 7 và 30 ngày
+
+**Xong khi:** quét hai lần, giữa hai lần thêm một file lớn, `diff` chỉ đúng thư mục chứa file đó.
+
+## M3. Giao diện
+
+Spec: `07-giao-dien.md`. Làm theo thứ tự, mở app xem sau mỗi màn.
+
+- [ ] Khung cửa sổ: thanh tiêu đề, thanh bên, chuyển màn
+- [ ] Lần mở đầu
+- [ ] Đang quét
+- [ ] Ổ đĩa
+- [ ] Duyệt, gồm chọn nhiều mục và mở trong Explorer (chưa có xoá)
+- [ ] Thay đổi
+- [ ] Giao diện tối, đổi theo hệ thống khi app đang mở
+- [ ] Mọi trạng thái rỗng và lỗi trong spec
+- [ ] Bỏ màn "Kiểm tra nền tảng"
+
+**Xong khi:** dùng hết mọi màn chỉ bằng bàn phím, và (người dùng) so với ảnh trong `docs/design/` thấy đúng.
+
+## M4. Dọn dẹp và lịch
+
+Spec: `04-don-dep.md`, `05-xoa-an-toan.md`, `06-lich-quet.md`
+
+- [ ] `cleanup::protection` cùng test, làm trước mọi thứ khác
+- [ ] `cleanup::rules` cùng test cho từng quy tắc
+- [ ] `platform::recycle`, xử lý quá lớn và đang được dùng
+- [ ] Màn Dọn dẹp, hộp xác nhận, hộp kết quả
+- [ ] Nút chuyển vào Thùng rác ở màn Duyệt
+- [ ] `platform::schedule` và `--background-scan`
+- [ ] Màn Lịch tự quét
+
+**Xong khi:** có test chứng minh từng loại dữ liệu được bảo vệ không thể vào Thùng rác, và (người dùng) đặt lịch vài phút sau, đóng app, thấy lần quét mới trong lịch sử mà không có cửa sổ nào bật lên.
+
+## M5. Phát hành
+
+Spec: `08-phat-hanh.md`
+
+- [ ] Icon và thông tin phiên bản trong file `.exe`
+- [ ] Bộ cài Inno Setup theo từng người dùng, bản zip
+- [ ] Gỡ cài đặt xoá luôn lịch
+- [ ] CI tạo bản phát hành khi gắn tag
+- [ ] README cho người dùng cuối
+
+**Xong khi:** (người dùng) cài, dùng và gỡ sạch trên một máy hoặc máy ảo Windows chưa từng có Rust.

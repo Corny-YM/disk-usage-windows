@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đang quét</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: linear-gradient(#ffffff 25%, #ecedf0); color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<dc-import name="Titlebar" hint-size="100%,40px"></dc-import>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<dc-import name="Nav" active="scan" hint-size="232px,680px"></dc-import>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 40px 32px 0; display: flex; flex-direction: column; align-items: center; gap: 14px; overflow: hidden">
+<div style="position: relative; width: 236px; height: 236px">
+<svg viewBox="0 0 236 236" width="236" height="236" role="img" aria-label="Đã quét 62%"><circle cx="118" cy="118" r="109" fill="none" stroke="#dfe1e6" stroke-width="14"></circle><circle cx="118" cy="118" r="109" fill="none" stroke="#3f8fe0" stroke-width="14" stroke-linecap="round" stroke-dasharray="424.600 684.900" transform="rotate(-90 118 118)"></circle></svg>
+<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center"><h1 style="margin: 0; font-size: 50px; line-height: 56px; font-weight: 700">62%</h1><span style="color: #5c6068">181,0 GB</span></div>
+</div>
+<p style="margin: 0; color: #5c6068; font-variant-numeric: tabular-nums">412.806 tệp, 61.244 thư mục, 0:26</p>
+<p style="margin: 0; color: #5c6068; font-size: 13px">Bỏ qua 14 thư mục không có quyền đọc</p>
+<button type="button" style="height: 44px; padding: 0 24px; border: 0; border-radius: 22px; background: #121316; color: #ffffff; font: inherit; font-weight: 600">Dừng quét</button>
+<div aria-label="Thư mục vừa quét xong" style="position: relative; width: 100%; max-width: 560px; height: 236px; margin-top: auto">
+<sc-for list="{{ folds }}" as="f" hint-placeholder-count="4">
+<div style="{{ f.box }}">
+<svg viewBox="0 0 520 110" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%" aria-hidden="true"><path d="M0 18Q0 0 18 0H190C204 0 204 14 219 14H502Q520 14 520 32V110H0Z" fill="{{ f.c }}"></path></svg>
+<span style="position: absolute; left: 20px; top: 11px; font-weight: 500">{{ f.n }}</span>
+</div>
+</sc-for>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+renderVals() {
+const f = [['Pictures', '#ebedf1'], ['OneDrive', '#fdf0d9'], ['.nuget', '#cfe2fa'], ['Downloads', '#d9d4f9'], ['web-shop', '#c6e8de']];
+return { folds: f.map(([n, c], i) => ({ n, c, box: { position: 'absolute', left: (4 - i) * 14 + 'px', right: (4 - i) * 14 + 'px', top: i * 46 + 'px', height: '110px' } })) };
+}
+}
+</script>
+</body>
+</html>

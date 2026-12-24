@@ -1,0 +1,6 @@
+//! Everything the app and the CLI share. No UI code here.
+//!
+//! See `docs/specs/01-kien-truc.md` for the modules still to come.
+
+pub mod format;
+pub mod paths;

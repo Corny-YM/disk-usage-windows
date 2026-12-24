@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Thay đổi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#121316;text-decoration:none}a:hover{color:#2a66c4}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: linear-gradient(#ffffff 25%, #ecedf0); color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<dc-import name="Titlebar" hint-size="100%,40px"></dc-import>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<dc-import name="Nav" active="changes" hint-size="232px,680px"></dc-import>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 12px 32px 24px; display: flex; flex-direction: column; gap: 18px">
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px">
+<h1 style="margin: 0; font-size: 26px; line-height: 34px; font-weight: 700">Thay đổi</h1>
+<div aria-label="So với" style="display: flex; gap: 2px; padding: 3px; border-radius: 16px; background: #e6e7eb">
+<button type="button" style="height: 40px; padding: 0 16px; border: 0; border-radius: 13px; background: transparent; color: #4a4e57; font: inherit">Lần trước</button>
+<button type="button" style="height: 40px; padding: 0 16px; border: 0; border-radius: 13px; background: transparent; color: #4a4e57; font: inherit">24 giờ</button>
+<button type="button" aria-pressed="true" style="height: 40px; padding: 0 16px; border: 0; border-radius: 13px; background: #ffffff; color: #121316; font: inherit; font-weight: 600; box-shadow: 0 1px 2px rgba(20,24,36,.08), 0 5px 14px rgba(20,24,36,.09)">7 ngày</button>
+<button type="button" style="height: 40px; padding: 0 16px; border: 0; border-radius: 13px; background: transparent; color: #4a4e57; font: inherit">30 ngày</button>
+</div>
+</header>
+<section style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px">
+<div style="flex: 0 0 210px">
+<div style="font-size: 44px; line-height: 52px; font-weight: 700; letter-spacing: -0.5px">+18,4 GB</div>
+<div style="color: #5c6068">273,6 GB ngày 17/12<br>292,0 GB hôm nay</div>
+</div>
+<svg viewBox="0 0 580 210" style="flex: 1 1 380px; min-width: 0; height: auto" role="img" aria-label="Dung lượng thư mục người dùng tăng từ 273,6 GB lên 292,0 GB trong 7 ngày">
+<g stroke="#dcdee4"><path d="M58 20H572M58 75H572M58 130H572M58 185H572"></path></g>
+<g fill="#5c6068" font-size="12" text-anchor="end"><text x="48" y="24">295 GB</text><text x="48" y="79">285 GB</text><text x="48" y="134">275 GB</text><text x="48" y="189">265 GB</text></g>
+<path d="M66 137.700L138 135.500 210 126.700 282 118.500 354 121.200 426 69.500 498 51.900 562 36.500V185H66Z" fill="#3f8fe0" fill-opacity="0.12"></path>
+<path d="M66 137.700L138 135.500 210 126.700 282 118.500 354 121.200 426 69.500 498 51.900 562 36.500" fill="none" stroke="#3f8fe0" stroke-width="2.5" stroke-linejoin="round"></path>
+<circle cx="66" cy="137.700" r="5" fill="#3f8fe0" stroke="#ffffff" stroke-width="2"></circle><circle cx="562" cy="36.500" r="5" fill="#3f8fe0" stroke="#ffffff" stroke-width="2"></circle>
+<path d="M426 69.500V40" stroke="#8b93a3"></path><text x="426" y="32" text-anchor="middle" font-size="12" fill="#121316">Docker +9,8 GB</text>
+<text x="66" y="204" font-size="12" fill="#5c6068">17/12</text><text x="426" y="204" font-size="12" fill="#5c6068" text-anchor="middle">22/12</text><text x="566" y="204" font-size="12" fill="#5c6068" text-anchor="end">24/12</text>
+</svg>
+</section>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px 40px">
+<section>
+<h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Tăng nhiều nhất</h2>
+<sc-for list="{{ grow }}" as="r" hint-placeholder-count="5">
+<a href="Browse.dc.html" style="display: block; padding: 7px 0 8px; border-top: 1px solid #dfe1e6">
+<span style="display: flex; gap: 10px"><span style="font-weight: 500">{{ r.n }}</span><span style="flex: 1; min-width: 0; color: #5c6068; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.p }}</span><strong style="color: #a8243a">{{ r.s }}</strong></span>
+<span style="display: block; margin-top: 6px; height: 6px; border-radius: 3px; background: #de6b7e; width: {{ r.w }}"></span>
+</a>
+</sc-for>
+</section>
+<section>
+<h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Giảm nhiều nhất</h2>
+<sc-for list="{{ shrink }}" as="r" hint-placeholder-count="2">
+<a href="Browse.dc.html" style="display: block; padding: 7px 0 8px; border-top: 1px solid #dfe1e6">
+<span style="display: flex; gap: 10px"><span style="font-weight: 500">{{ r.n }}</span><span style="flex: 1; min-width: 0; color: #5c6068; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.p }}</span><strong style="color: #17604f">{{ r.s }}</strong></span>
+<span style="display: block; margin-top: 6px; height: 6px; border-radius: 3px; background: #2fa98f; width: {{ r.w }}"></span>
+</a>
+</sc-for>
+</section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+renderVals() { return {
+grow: [
+{ n: 'Docker', p: 'AppData\\Local', s: '+9,8 GB', w: '100%' },
+{ n: 'models', p: '.ollama', s: '+4,7 GB', w: '48%' },
+{ n: 'target', p: 'source\\scanner', s: '+3,4 GB', w: '34.7%' },
+{ n: 'Downloads', p: '', s: '+2,1 GB', w: '21.4%' },
+{ n: 'npm-cache', p: 'AppData\\Local', s: '+1,6 GB', w: '16.3%' }],
+shrink: [
+{ n: 'Temp', p: 'AppData\\Local', s: '−2,4 GB', w: '24.5%' },
+{ n: 'Videos', p: '', s: '−0,8 GB', w: '8.2%' }]
+}; }
+}
+</script>
+</body>
+</html>

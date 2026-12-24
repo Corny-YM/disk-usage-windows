@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Kết quả dọn dẹp</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#121316;text-decoration:none}a:hover{color:#121316}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; padding: 40px 20px; display: flex; align-items: center; justify-content: center; background: #8f9299; color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<section role="dialog" aria-labelledby="t" style="width: 100%; max-width: 480px; box-sizing: border-box; padding: 28px; border-radius: 20px; background: #ffffff; box-shadow: 0 2px 6px rgba(20,24,36,.2), 0 24px 60px rgba(20,24,36,.35); display: flex; flex-direction: column; gap: 16px">
+<h1 id="t" style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Đã chuyển 4 trên 5 mục</h1>
+<p style="margin: 0; color: #4a4e57">13,9 GB đang nằm trong Thùng rác. Một mục vẫn ở chỗ cũ vì đang được dùng.</p>
+<div style="padding: 14px 16px; border-radius: 14px; background: #fbe6e8; display: flex; flex-direction: column; gap: 2px"><strong style="font-weight: 600">target của Rust, 6,1 GB</strong><span style="color: #7d1f28">rust-analyzer.exe đang mở tệp trong thư mục này. Đóng trình soạn thảo rồi thử lại.</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" style="flex: 1 1 100px; height: 46px; border: 0; border-radius: 23px; background: #eceef2; color: #121316; font: inherit; font-weight: 600">Thử lại</button>
+<button type="button" style="flex: 1 1 130px; height: 46px; border: 0; border-radius: 23px; background: #eceef2; color: #121316; font: inherit; font-weight: 600">Mở Thùng rác</button>
+<a href="Main.dc.html" style="flex: 1 1 80px; height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 23px; background: #121316; color: #ffffff; font-weight: 600">Xong</a>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":640,"height":560}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+[package]
+name = "diskusage-cli"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "diskusage-cli"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+diskusage-core.workspace = true
+
+[lints]
+workspace = true

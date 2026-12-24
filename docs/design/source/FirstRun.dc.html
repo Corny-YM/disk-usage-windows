@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lần mở đầu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#ffffff;text-decoration:none}a:hover{color:#ffffff}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: linear-gradient(#ffffff 25%, #ecedf0); color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<dc-import name="Titlebar" hint-size="100%,40px"></dc-import>
+<main style="flex: 1; box-sizing: border-box; width: 100%; max-width: 640px; margin: 0 auto; padding: 16px 24px 32px; display: flex; flex-direction: column; justify-content: center; gap: 24px">
+<div style="text-align: center">
+<svg width="132" height="116" viewBox="0 0 150 132" aria-hidden="true"><g transform="rotate(-6 75 65)"><path d="M12 28q0-14 14-14h34q7 0 12 6l5 6h48q14 0 14 14v66q0 15-15 15H27q-15 0-15-15Z" fill="#8fbfe6"></path><path d="M12 54q0-12 12-12h103q12 0 12 12v52q0 15-15 15H27q-15 0-15-15Z" fill="#c4ddf2"></path></g></svg>
+<h1 style="margin: 8px 0 6px; font-size: 30px; line-height: 38px; font-weight: 700">Bạn muốn xem nơi nào?</h1>
+<p style="margin: 0; color: #5c6068">Quét chỉ đọc tên và dung lượng tệp. Không cần quyền quản trị.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ places }}" as="p" hint-placeholder-count="3">
+<label style="{{ p.style }}">
+<input type="checkbox" checked="{{ p.on }}" onChange="{{ p.toggle }}" style="width: 20px; height: 20px; margin: 0; accent-color: #121316; flex: none">
+<span style="flex: 1; min-width: 0"><strong style="font-weight: 600">{{ p.n }}</strong><br><span style="color: #4a4e57; font-size: 13px">{{ p.d }}</span></span>
+<span style="color: #4a4e57">{{ p.s }}</span>
+</label>
+</sc-for>
+<button type="button" style="align-self: flex-start; height: 44px; padding: 0 12px; border: 0; background: transparent; color: #1f56ab; font: inherit; font-weight: 600">Chọn thư mục khác…</button>
+</div>
+<a href="Scanning.dc.html" style="align-self: center; height: 48px; padding: 0 40px; display: flex; align-items: center; border-radius: 24px; background: #121316; font-weight: 600">Bắt đầu quét</a>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+state = { on: [1, 0, 0] };
+renderVals() {
+const { on } = this.state;
+return { places: [
+['Thư mục của bạn', 'C:\\Users\\minh, nơi hay phình ra nhất', 'Nên chọn'],
+['Data (D:)', 'Toàn bộ ổ D:', '512 GB đã dùng'],
+['Toàn bộ ổ C:', 'Gồm Windows và Program Files, chỉ để xem', '398 GB đã dùng']
+].map(([n, d, s], i) => ({ n, d, s, on: !!on[i], toggle: () => this.setState({ on: on.map((v, k) => k === i ? !v : v) }),
+style: { minHeight: '64px', boxSizing: 'border-box', padding: '10px 18px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '16px', cursor: 'pointer', background: on[i] ? '#dbe9f9' : '#eff0f3' } })) };
+}
+}
+</script>
+</body>
+</html>

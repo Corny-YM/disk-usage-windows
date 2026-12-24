@@ -1,0 +1,56 @@
+//! Sizes as people read them in Vietnamese.
+//!
+//! File Explorer counts in 1024s but writes "GB", so we do the same: otherwise
+//! our numbers would never agree with the ones users check them against.
+
+const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+
+/// One decimal and a comma: "142,6 GB".
+pub fn bytes(n: u64) -> String {
+    if n < 1024 {
+        return format!("{n} byte");
+    }
+    let mut value = n as f64 / 1024.0;
+    let mut unit = 0;
+    // 1023.95 and up would print as "1024,0"; move to the next unit instead.
+    while value >= 1023.95 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit]).replace('.', ",")
+}
+
+/// Signed change with a real minus sign: "+9,8 GB", "−2,4 GB".
+pub fn delta(n: i64) -> String {
+    let sign = if n < 0 { '−' } else { '+' };
+    format!("{sign}{}", bytes(n.unsigned_abs()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GIB: u64 = 1024 * 1024 * 1024;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(bytes(0), "0 byte");
+        assert_eq!(bytes(1023), "1023 byte");
+        assert_eq!(bytes(1024), "1,0 KB");
+        assert_eq!(bytes(78 * GIB), "78,0 GB");
+        assert_eq!(bytes(3 * 1024 * GIB / 2), "1,5 TB");
+    }
+
+    #[test]
+    fn never_shows_1024_of_a_unit() {
+        assert_eq!(bytes(1024 * 1024 - 1), "1,0 MB");
+        assert_eq!(bytes(GIB - 1), "1,0 GB");
+    }
+
+    #[test]
+    fn deltas() {
+        assert_eq!(delta(2 * GIB as i64), "+2,0 GB");
+        assert_eq!(delta(-(GIB as i64) / 2), "−512,0 MB");
+        assert_eq!(delta(i64::MIN), "−8388608,0 TB");
+    }
+}

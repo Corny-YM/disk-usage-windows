@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Dọn dẹp</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#ffffff;text-decoration:none}a:hover{color:#ffffff}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: linear-gradient(#ffffff 25%, #ecedf0); color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<dc-import name="Titlebar" hint-size="100%,40px"></dc-import>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<dc-import name="Nav" active="cleanup" hint-size="232px,680px"></dc-import>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 12px 32px 20px; display: flex; flex-direction: column; gap: 12px">
+<header>
+<h1 style="margin: 0; font-size: 26px; line-height: 34px; font-weight: 700">Dọn dẹp</h1>
+<p style="margin: 2px 0 0; color: #5c6068">App chỉ gợi ý. Bạn chọn, xác nhận, rồi mục đó mới vào Thùng rác.</p>
+</header>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 14px">
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+<button type="button" onClick="{{ g.open }}" aria-pressed="{{ g.on }}" style="{{ g.style }}">
+<svg viewBox="0 0 190 116" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%" aria-hidden="true"><path d="M0 16Q0 1 15 1H76C90 1 91 14 105 14H175Q189 14 189 29V100Q189 115 174 115H15Q0 115 0 100Z" fill="{{ g.fill }}" stroke="{{ g.edge }}" stroke-width="2" vector-effect="non-scaling-stroke"></path></svg>
+<span style="position: relative; font-weight: 600">{{ g.n }}</span>
+<span style="position: relative; font-size: 24px; line-height: 30px; font-weight: 700">{{ g.s }}</span>
+<span style="position: relative; font-size: 12px; line-height: 16px; color: #3f4550">{{ g.picked }}</span>
+</button>
+</sc-for>
+</div>
+<section style="flex: 1; display: flex; flex-direction: column">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 44px">
+<h2 style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">{{ note }}</h2>
+<sc-if value="{{ canPick }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ toggleAll }}" style="height: 44px; padding: 0 12px; border: 0; background: transparent; color: #1f56ab; font: inherit; font-weight: 600">{{ allLabel }}</button></sc-if>
+</div>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+<label style="display: flex; align-items: center; gap: 14px; min-height: 51px; border-top: 1px solid #e2e4e9">
+<sc-if value="{{ canPick }}" hint-placeholder-val="{{ true }}"><input type="checkbox" checked="{{ r.on }}" onChange="{{ r.toggle }}" style="width: 20px; height: 20px; margin: 0; accent-color: #121316; flex: none"></sc-if>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500">{{ r.n }}</span><span style="color: #5c6068; font-size: 12px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.p }}</span></span>
+<span style="flex: 0 1 270px; color: #5c6068; font-size: 13px; line-height: 17px">{{ r.why }}</span>
+<span style="width: 72px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{ r.s }}</span>
+</label>
+</sc-for>
+</section>
+<section aria-label="Mục đã chọn" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; box-sizing: border-box; min-height: 64px; padding: 10px 10px 10px 24px; border-radius: 32px; background: #ffffff; box-shadow: 0 2px 6px rgba(20,24,36,.1), 0 14px 36px rgba(20,24,36,.16)">
+<strong style="flex: 1 1 160px">{{ summary }}</strong>
+<sc-if value="{{ any }}" hint-placeholder-val="{{ true }}"><a href="Confirm.dc.html" style="height: 44px; box-sizing: border-box; padding: 0 20px; border-radius: 22px; background: #c8323e; font-weight: 600; display: flex; align-items: center">Chuyển vào Thùng rác</a></sc-if>
+</section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+const DATA = {
+safe: { n: 'An toàn', s: '10,7 GB', fill: '#cdebe2', note: 'Tự tạo lại khi cần, không mất dữ liệu', items: [
+['Tệp tạm', 'AppData\\Local\\Temp', 'Chỉ gồm mục không đổi trong 24 giờ qua', 8.6],
+['Bản ghi lỗi ứng dụng', 'AppData\\Local\\CrashDumps', 'Chỉ dùng để chẩn đoán lỗi', 1.2],
+['Cache đổ bóng DirectX', 'AppData\\Local\\D3DSCache', 'Ứng dụng và game tự tạo lại', 0.9]] },
+redo: { n: 'Tái tạo được', s: '26,3 GB', fill: '#cfe2fa', note: 'Lấy lại được, nhưng mất thời gian build hoặc tải lại', items: [
+['Gói NuGet', '.nuget\\packages', 'dotnet restore tải lại', 7.4],
+['target của Rust', 'source\\scanner\\target', 'cargo build tạo lại', 6.1],
+['Cache npm', 'AppData\\Local\\npm-cache', 'npm tải lại khi cần', 5.9],
+['node_modules', 'source\\web-shop\\node_modules', 'npm install tạo lại', 3.2],
+['Trình duyệt của Playwright', 'AppData\\Local\\ms-playwright', 'playwright install tải lại', 1.9],
+['bin và obj của .NET', 'source\\Billing.Api', 'dotnet build tạo lại', 1.8]] },
+look: { n: 'Cần xem lại', s: '61,9 GB', fill: '#fae3ba', note: 'Có thể còn thứ bạn cần, xem kỹ trước khi xoá', items: [
+['Ổ đĩa ảo Docker', 'AppData\\Local\\Docker\\wsl\\disk', 'Mất mọi image và container; nên dùng docker system prune', 41.2],
+['Mô hình Ollama', '.ollama\\models', 'Tải lại rất lâu', 11.2],
+['ubuntu-24.04-desktop.iso', 'Downloads', 'Thường không cần nữa sau khi đã cài', 5.7],
+['android-studio.exe', 'Downloads', 'Thường không cần nữa sau khi đã cài', 3.8]] },
+keep: { n: 'Được bảo vệ', s: '19,9 GB', fill: '#e1e4ea', note: 'App không cho xoá những mục này', items: [
+['Ubuntu trong WSL', 'AppData\\Local\\Packages\\…\\ext4.vhdx', 'Toàn bộ hệ thống Linux của bạn', 12.6],
+['Google Chrome', 'AppData\\Local\\Google', 'Hồ sơ, cookie, lịch sử', 5.1],
+['Microsoft Edge', 'AppData\\Local\\Microsoft\\Edge', 'Hồ sơ, cookie, lịch sử', 2.2]] }
+};
+const gb = (v) => v.toFixed(1).replace('.', ',') + ' GB';
+class Component extends DCLogic {
+state = { tab: 'redo', on: { 'Tệp tạm': 1, 'Bản ghi lỗi ứng dụng': 1, 'Cache đổ bóng DirectX': 1, 'target của Rust': 1, 'node_modules': 1, 'Ổ đĩa ảo Docker': 1 } };
+renderVals() {
+const { tab, on } = this.state, cur = DATA[tab], names = cur.items.map((i) => i[0]);
+const all = names.every((n) => on[n]);
+const picked = Object.values(DATA).flatMap((g) => g.items).filter((i) => on[i[0]]);
+return {
+groups: Object.entries(DATA).map(([id, g]) => {
+const k = g.items.filter((i) => on[i[0]]).length;
+return { n: g.n, s: g.s, fill: g.fill, on: String(id === tab), edge: id === tab ? '#121316' : 'transparent',
+picked: id === 'keep' ? 'Chỉ để xem' : k ? 'Đã chọn ' + k + ' trong ' + g.items.length + ' mục' : g.items.length + ' mục',
+open: () => this.setState({ tab: id }),
+style: { position: 'relative', height: '116px', border: 0, padding: '20px 16px 14px', background: 'transparent', color: '#121316', font: 'inherit', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '4px', cursor: 'pointer' } };
+}),
+note: cur.note, canPick: tab !== 'keep', allLabel: all ? 'Bỏ chọn nhóm này' : 'Chọn cả nhóm',
+toggleAll: () => this.setState({ on: { ...on, ...Object.fromEntries(names.map((n) => [n, all ? 0 : 1])) } }),
+rows: cur.items.map(([n, p, why, v]) => ({ n, p, why, s: gb(v), on: !!on[n], toggle: () => this.setState({ on: { ...on, [n]: on[n] ? 0 : 1 } }) })),
+any: picked.length > 0,
+summary: picked.length ? picked.length + ' mục đã chọn, ' + gb(picked.reduce((a, i) => a + i[3], 0)) : 'Chưa chọn mục nào'
+};
+}
+}
+</script>
+</body>
+</html>

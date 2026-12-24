@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lịch tự quét</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: linear-gradient(#ffffff 25%, #ecedf0); color: #121316; font: 400 14px/20px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif">
+<dc-import name="Titlebar" hint-size="100%,40px"></dc-import>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<dc-import name="Nav" active="schedule" hint-size="232px,680px"></dc-import>
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 12px 32px 28px; display: flex; flex-direction: column; gap: 22px">
+<label style="display: flex; align-items: center; gap: 20px; min-height: 56px; cursor: pointer">
+<span style="flex: 1"><h1 style="margin: 0; font-size: 26px; line-height: 34px; font-weight: 700">Lịch tự quét</h1><span style="color: #5c6068">Chạy nền kể cả khi app đang đóng</span></span>
+<input type="checkbox" checked="{{ on }}" onChange="{{ toggle }}" style="position: absolute; opacity: 0; width: 1px; height: 1px">
+<span aria-hidden="true" style="{{ track }}"><span style="{{ knob }}"></span></span>
+</label>
+<section style="{{ body }}">
+<div>
+<h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">Giờ quét mỗi ngày</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr)); gap: 8px">
+<sc-for list="{{ hours }}" as="h" hint-placeholder-count="24"><button type="button" aria-pressed="{{ h.on }}" onClick="{{ h.toggle }}" style="{{ h.style }}">{{ h.n }}</button></sc-for>
+</div>
+</div>
+<div>
+<h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Nơi quét</h2>
+<sc-for list="{{ places }}" as="p" hint-placeholder-count="2">
+<label style="display: flex; align-items: center; gap: 14px; min-height: 48px; border-bottom: 1px solid #dfe1e6"><input type="checkbox" checked="{{ p.on }}" onChange="{{ p.toggle }}" style="width: 20px; height: 20px; margin: 0; accent-color: #121316"><span style="flex: 1">{{ p.n }}</span><span style="color: #5c6068; font-size: 13px">{{ p.s }}</span></label>
+</sc-for>
+<label style="display: flex; align-items: center; gap: 14px; min-height: 48px"><input type="checkbox" checked="{{ battery }}" onChange="{{ toggleBattery }}" style="width: 20px; height: 20px; margin: 0; accent-color: #121316"><span>Không quét khi laptop đang chạy bằng pin</span></label>
+</div>
+</section>
+<footer style="margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px">
+<div style="flex: 1 1 260px"><strong style="font-weight: 600">{{ summary }}</strong><br><span style="color: #5c6068; font-size: 13px">Máy tắt hoặc ngủ đúng giờ đó thì quét bù khi bật lại.</span></div>
+<button type="button" style="height: 46px; padding: 0 32px; border: 0; border-radius: 23px; background: #121316; color: #ffffff; font: inherit; font-weight: 600">Lưu lịch</button>
+</footer>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+state = { on: true, battery: true, hours: [9, 21], places: [1, 0] };
+renderVals() {
+const s = this.state, two = (h) => String(h).padStart(2, '0') + ':00';
+return {
+on: s.on, toggle: () => this.setState({ on: !s.on }),
+battery: s.battery, toggleBattery: () => this.setState({ battery: !s.battery }),
+track: { width: '48px', height: '26px', flex: 'none', borderRadius: '13px', padding: '3px', boxSizing: 'border-box', background: s.on ? '#2a66c4' : '#8b93a3', display: 'flex', justifyContent: s.on ? 'flex-end' : 'flex-start' },
+knob: { width: '20px', height: '20px', borderRadius: '10px', background: '#ffffff' },
+body: { display: 'flex', flexDirection: 'column', gap: '22px', opacity: s.on ? 1 : 0.45 },
+hours: Array.from({ length: 24 }, (_, h) => { const on = s.hours.includes(h); return { n: two(h), on: String(on), toggle: () => this.setState({ hours: (on ? s.hours.filter((x) => x !== h) : [...s.hours, h]).sort((a, b) => a - b) }), style: { height: '44px', border: 0, borderRadius: '13px', font: 'inherit', cursor: 'pointer', background: on ? '#121316' : '#e6e7eb', color: on ? '#ffffff' : '#121316', fontWeight: on ? 600 : 400 } }; }),
+places: [['C:\\Users\\minh', 'Lần gần nhất: 09:00 hôm nay'], ['D:\\', 'Chưa tự quét lần nào']].map(([n, t], i) => ({ n, s: t, on: !!s.places[i], toggle: () => this.setState({ places: s.places.map((v, k) => k === i ? !v : v) }) })),
+summary: !s.on ? 'Chỉ quét khi bạn bấm nút Quét.' : s.hours.length ? 'Quét mỗi ngày lúc ' + s.hours.map(two).join(', ') + '.' : 'Chọn ít nhất một giờ để tự quét.'
+};
+}
+}
+</script>
+</body>
+</html>

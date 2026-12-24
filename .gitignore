@@ -1,0 +1,9 @@
+/target
+/dist
+/reference
+*.pdb
+*.db
+*.db-wal
+*.db-shm
+.claude/settings.local.json
+CLAUDE.local.md

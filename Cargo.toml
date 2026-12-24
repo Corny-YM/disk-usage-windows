@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/cli", "crates/app"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+# gpui-kit 0.13 uses str::trim_prefix, stable since Rust 1.100.
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+# gpui-kit moves fast; upgrade on purpose, not by accident.
+gpui-kit = "=0.13.0"
+diskusage-core = { path = "crates/core" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = "thin"
