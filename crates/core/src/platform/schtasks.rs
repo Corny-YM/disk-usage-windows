@@ -99,6 +99,15 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Remove the task if it starts this very `.exe`. Another copy of the app
+    /// may have taken it over.
+    pub fn remove(&self) -> Result<()> {
+        match self.registered()? {
+            Some(xml) if self.starts_this(&xml) => self.delete(),
+            _ => Ok(()),
+        }
+    }
+
     /// The task as Windows has it now, `None` when there is none.
     fn registered(&self) -> Result<Option<String>> {
         let result = self.run(&["/Query", "/TN", &self.name, "/XML"].map(OsStr::new))?;
@@ -196,18 +205,22 @@ impl Scheduler {
         let battery = values(settings, "DisallowStartIfOnBatteries").next();
         let battery = battery.is_none_or(|v| v == "true");
         let enabled = values(settings, "Enabled").all(|v| v == "true");
-        let same = |tag: &str, wanted: &str| {
-            let mut found = values(xml, tag);
-            found
-                .next()
-                .is_some_and(|v| same_text(&unescape(v), wanted))
-        };
         hours == wanted
             && enabled
             && battery == schedule.skip_on_battery
-            && same("Command", &self.exe.to_string_lossy())
-            && same("Arguments", &self.arguments)
+            && self.starts_this(xml)
+            && says(xml, "Arguments", &self.arguments)
     }
+
+    fn starts_this(&self, xml: &str) -> bool {
+        says(xml, "Command", &self.exe.to_string_lossy())
+    }
+}
+
+/// Whether the first `tag` holds `wanted`.
+fn says(xml: &str, tag: &str, wanted: &str) -> bool {
+    let found = values(xml, tag).next();
+    found.is_some_and(|v| same_text(&unescape(v), wanted))
 }
 
 /// The texts between `<tag>` and `</tag>`.
@@ -464,6 +477,15 @@ mod tests {
         scheduler.apply_at(&wanted, far).unwrap();
         let second = scheduler.registered().unwrap().unwrap();
         assert!(scheduler.matches(&wanted, &second), "{second}");
+        // The task of another copy is not ours to remove.
+        let mut other = scheduler.clone();
+        other.exe = tmp.path().join("other.exe");
+        other.remove().unwrap();
+        assert!(scheduler.registered().unwrap().is_some());
+        scheduler.remove().unwrap();
+        assert!(scheduler.registered().unwrap().is_none());
+        scheduler.remove().unwrap();
+        scheduler.apply_at(&wanted, far).unwrap();
         wanted.enabled = false;
         scheduler.apply_at(&wanted, far).unwrap();
         assert!(scheduler.registered().unwrap().is_none());

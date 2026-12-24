@@ -6,9 +6,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use diskusage_core::platform::{self, Scheduler};
+use diskusage_core::platform::{self, Running, Scheduler};
 use diskusage_core::settings::WindowPlace;
-use diskusage_core::{background, paths};
+use diskusage_core::{background, paths, uninstall};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -42,9 +42,22 @@ const WINDOW_MIN: Size<Pixels> = size(px(880.), px(600.));
 const BACKGROUND: &str = "--background-scan";
 const DATA_DIR: &str = "--data-dir";
 
+/// How the installer starts the app before it removes it, with
+/// [`FORGET`] when the history and the settings are to go too.
+const UNINSTALL: &str = "--uninstall";
+const FORGET: &str = "--forget";
+
 fn main() {
     let mut arguments = std::env::args_os().skip(1);
-    if arguments.next().is_some_and(|a| a == BACKGROUND) {
+    let first = arguments.next();
+    if first.as_ref().is_some_and(|a| a == UNINSTALL) {
+        let forget = arguments.next().is_some_and(|a| a == FORGET);
+        std::process::exit(if clean_up(forget) { 0 } else { 1 });
+    }
+    // Until the end of the program. Without it the installer only finds out
+    // later that the file is in use.
+    let _running = Running::announce();
+    if first.is_some_and(|a| a == BACKGROUND) {
         // Set by a task that was made while trying things out.
         let apart = arguments.next().filter(|a| a == DATA_DIR);
         let data_dir = match apart.and_then(|_| arguments.next()) {
@@ -106,10 +119,24 @@ fn main() {
         });
 }
 
-fn registrar(data_dir: &Path) -> Option<app::Registrar> {
+fn scheduler(data_dir: &Path) -> Option<Scheduler> {
     let exe = std::env::current_exe().ok()?;
     let apart = std::env::var_os(paths::DATA_DIR_VAR).is_some();
-    let scheduler = Scheduler::new(exe, data_dir.to_path_buf(), apart).ok()?;
+    Scheduler::new(exe, data_dir.to_path_buf(), apart).ok()
+}
+
+/// Whether everything asked for is gone.
+fn clean_up(forget: bool) -> bool {
+    let Ok(data_dir) = paths::data_dir() else {
+        return false;
+    };
+    let unscheduled = scheduler(&data_dir).is_some_and(|s| s.remove().is_ok());
+    let forgotten = !forget || !data_dir.exists() || uninstall::forget(&data_dir).is_ok();
+    unscheduled && forgotten
+}
+
+fn registrar(data_dir: &Path) -> Option<app::Registrar> {
+    let scheduler = scheduler(data_dir)?;
     Some(Arc::new(move |schedule| scheduler.apply(schedule)))
 }
 

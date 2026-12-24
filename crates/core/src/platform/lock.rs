@@ -57,6 +57,28 @@ impl ScanLock {
     }
 }
 
+/// Tells the installer that the app is open, so that it can ask for it to be
+/// closed first. For as long as this value lives.
+pub struct Running {
+    _mutex: OwnedHandle,
+}
+
+impl Running {
+    /// The same name as `AppMutex` in `installer/DiskUsage.iss`.
+    const NAME: &str = "DiskUsage.App";
+
+    pub fn announce() -> io::Result<Self> {
+        let name = wide(OsStr::new(Self::NAME));
+        // SAFETY: `name` is null-terminated and outlives the call.
+        let mutex =
+            unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }.map_err(io_error)?;
+        Ok(Self {
+            // SAFETY: the call succeeded, so the handle is valid and only ours.
+            _mutex: unsafe { OwnedHandle::from_raw_handle(mutex.0) },
+        })
+    }
+}
+
 impl Drop for ScanLock {
     fn drop(&mut self) {
         // SAFETY: this thread owns the mutex: the type cannot leave it.

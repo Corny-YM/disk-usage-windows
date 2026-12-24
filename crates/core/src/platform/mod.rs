@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 pub use dir::{Entry, EntryKind, list_dir, list_dir_portable};
 pub use folders::{KnownFolders, known_folders};
 pub use in_use::programs_using;
-pub use lock::ScanLock;
+pub use lock::{Running, ScanLock};
 pub use recycle::{RecycleBin, recycle_bin};
 pub(crate) use recycle::{RecycleFailure, recycle};
 pub use schtasks::{Scheduler, user_name};
