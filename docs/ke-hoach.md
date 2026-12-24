@@ -2,7 +2,7 @@
 
 Làm lần lượt từng mốc. Mốc sau chỉ bắt đầu khi mốc trước đạt mọi mục "Xong khi". Đánh dấu `[x]` ngay khi một việc xong và đã kiểm tra.
 
-**Đang ở:** M4
+**Đang ở:** M5, chờ chạy trên GitHub và chờ người dùng thử bộ cài
 
 Mục có chữ **(người dùng)** cần người dùng tự thử trên máy. Claude chuẩn bị, hướng dẫn từng bước rồi chờ kết quả, không tự đánh dấu.
 
@@ -13,7 +13,7 @@ Trả lời một câu hỏi: gpui có dùng được trên Windows không?
 - [x] `cargo build --workspace` chạy trên Windows; sửa lỗi nếu có
 - [x] fmt, clippy, test sạch trên Windows
 - [x] `diskusage-cli doctor` in đúng thư mục `%LOCALAPPDATA%\DiskUsage`
-- [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub. **Chưa làm:** chưa có repo trên GitHub
+- [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub. Ba lần chạy ngày 24/12/2026 đỏ ở hai bài test dọn dẹp, vì thư mục tạm ở đó là tên rút gọn `RUNNER~1`. Đã tái hiện và sửa ở máy, chờ đẩy lên
 - [x] (người dùng) Gõ tiếng Việt bằng Unikey, dòng "App nhận được" đúng. Bộ gõ của Windows: người dùng chọn bỏ qua, chưa thử
 - [x] (người dùng) Chữ rõ ở 100%, 125%, 150%
 - [x] (người dùng) Nút thu nhỏ, phóng to, đóng, kéo cửa sổ và Snap hoạt động
@@ -79,7 +79,7 @@ Spec: `04-don-dep.md`, `05-xoa-an-toan.md`, `06-lich-quet.md`
 
 Người dùng báo khi dùng thử (24/12/2026):
 
-- [ ] Quét ổ D: (HDD, 220.000 thư mục) mất hơn 40 phút. Thật ra hết 77 phút. Đã làm cách quét riêng cho ổ quay, xem `02-bo-quet.md`, mục "Ổ cứng quay"; còn chờ đo lại trọn ổ
+- [x] Quét ổ D: (HDD, 220.000 thư mục) mất hơn 40 phút. Thật ra hết 77 phút. Đã làm cách quét riêng cho ổ quay, xem `02-bo-quet.md`, mục "Ổ cứng quay"; đo từng đoạn nhanh khoảng 3 lần. Người dùng chọn không đo lại trọn ổ
 - [x] Nút thu nhỏ và phóng to phải bấm hai lần, bấm đúp nút thu nhỏ thì cửa sổ lại phóng to; nút đóng cũng vậy. Ba nút nằm trong vùng kéo cửa sổ nên Windows tưởng là bấm vào thanh tiêu đề. Đã tách ra và thử bằng thông điệp chuột thật
 
 Người dùng đã dùng thử và cho sang M5 (24/12/2026).
