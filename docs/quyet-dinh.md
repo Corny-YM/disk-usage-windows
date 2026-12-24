@@ -42,6 +42,12 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Mở lịch sử có thử lại trong 5 giây (24/12/2026, M4).** Lần chuyển SQLite sang WAL không theo `busy_timeout`, nên app và lần quét nền mở cùng lúc có thể gặp "database is locked".
 
+**Ổ cứng quay quét theo cách riêng (24/12/2026, người dùng báo khi dùng thử M4).** Ổ D: 2,9 triệu file trên HDD mất 77 phút, trong khi E: 1,8 triệu file trên SSD chưa tới một phút. Đọc theo vị trí trong MFT với 32 luồng nhanh gấp khoảng ba lần cách cũ trên cùng ổ. Vẫn không đọc thẳng MFT vì cần quyền quản trị. Chi tiết và số đo trong `02-bo-quet.md`.
+
+**Khoá quét tính theo thư mục dữ liệu (24/12/2026).** Một khoá chung cho cả máy làm test phải chờ app thật quét xong.
+
+**Inno Setup 7.1.1 (24/12/2026, M5).** Bản ổn định mới nhất lúc làm bộ cài.
+
 ## Còn mở
 
 | Câu hỏi | Chốt lúc nào |

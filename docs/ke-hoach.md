@@ -79,7 +79,7 @@ Spec: `04-don-dep.md`, `05-xoa-an-toan.md`, `06-lich-quet.md`
 
 Người dùng báo khi dùng thử (24/12/2026):
 
-- [ ] Quét ổ D: (HDD, 220.000 thư mục) mất hơn 40 phút. Xem `02-bo-quet.md`, mục "Ổ cứng quay"
+- [ ] Quét ổ D: (HDD, 220.000 thư mục) mất hơn 40 phút. Thật ra hết 77 phút. Đã làm cách quét riêng cho ổ quay, xem `02-bo-quet.md`, mục "Ổ cứng quay"; còn chờ đo lại trọn ổ
 - [x] Nút thu nhỏ và phóng to phải bấm hai lần, bấm đúp nút thu nhỏ thì cửa sổ lại phóng to; nút đóng cũng vậy. Ba nút nằm trong vùng kéo cửa sổ nên Windows tưởng là bấm vào thanh tiêu đề. Đã tách ra và thử bằng thông điệp chuột thật
 
 **Đang chờ người dùng dùng thử bản hoàn chỉnh (`target\release\DiskUsage.exe`) rồi mới sang M5.**
