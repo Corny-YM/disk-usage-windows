@@ -20,6 +20,9 @@ pub struct Node {
     pub size: u64,
     /// Files below this node, or 1 for a file.
     pub files: u64,
+    /// When a file in here was last written or put here, in Unix time. `None`
+    /// when unknown, as in every tree that comes from the history.
+    pub changed: Option<i64>,
     /// Largest first.
     pub children: Vec<Node>,
 }
@@ -31,6 +34,7 @@ impl Node {
             kind: NodeKind::File,
             size,
             files: 1,
+            changed: None,
             children: Vec::new(),
         }
     }
@@ -41,8 +45,14 @@ impl Node {
             kind: NodeKind::Other,
             size,
             files,
+            changed: None,
             children: Vec::new(),
         }
+    }
+
+    pub fn changed_at(mut self, changed: Option<i64>) -> Self {
+        self.changed = changed;
+        self
     }
 
     /// A folder, with its totals taken from `children`.
@@ -55,6 +65,7 @@ impl Node {
             kind: NodeKind::Dir,
             size: children.iter().map(|c| c.size).sum(),
             files: children.iter().map(|c| c.files).sum(),
+            changed: children.iter().filter_map(|c| c.changed).max(),
             children,
         }
     }
@@ -86,6 +97,29 @@ impl Node {
         Some(removed)
     }
 
+    /// Only `files` files of `size` bytes are left in the folder that `names`
+    /// lead to; which ones is not known. Returns how many bytes less that is.
+    pub fn thin_out(&mut self, names: &[impl AsRef<str>], files: u64, size: u64) -> Option<u64> {
+        let Some((first, rest)) = names.split_first() else {
+            let less = self.size.saturating_sub(size);
+            (self.size, self.files) = (size, files);
+            self.children = if files == 0 {
+                Vec::new()
+            } else {
+                vec![Self::other(files, size)]
+            };
+            return Some(less);
+        };
+        let is_first = |c: &&mut Self| c.kind != NodeKind::Other && c.name == first.as_ref();
+        let child = self.children.iter_mut().find(is_first)?;
+        let (old_size, old_files) = (child.size, child.files);
+        let less = child.thin_out(rest, files, size)?;
+        self.size = self.size - old_size + child.size;
+        self.files = self.files - old_files + child.files;
+        self.children.sort_by_key(|c| std::cmp::Reverse(c.size));
+        Some(less)
+    }
+
     /// False when the real name is not valid Unicode. `name` then does not lead
     /// back to the file, so the entry can be shown but not acted on.
     pub fn has_exact_name(&self) -> bool {
@@ -110,6 +144,16 @@ mod tests {
         assert_eq!((dir.size, dir.files), (155, 12));
         let names: Vec<_> = dir.children.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["big", "b", ""]);
+    }
+
+    #[test]
+    fn a_folder_is_as_new_as_the_newest_file_in_it() {
+        let old = Node::dir("old".into(), vec![Node::file("x".into(), 9)]);
+        assert_eq!(old.changed, None);
+        let new = vec![Node::other(2, 1).changed_at(Some(7)), old];
+        let file = Node::file("y".into(), 5).changed_at(Some(5));
+        let dir = Node::dir("a".into(), vec![Node::dir("b".into(), new), file]);
+        assert_eq!(dir.changed, Some(7));
     }
 
     #[test]
@@ -146,5 +190,21 @@ mod tests {
         assert!(Node::file("ổ đĩa".into(), 1).has_exact_name());
         assert!(!Node::file("a\u{fffd}".into(), 1).has_exact_name());
         assert!(!Node::other(2, 1).has_exact_name());
+    }
+
+    #[test]
+    fn a_folder_can_lose_some_of_its_files() {
+        let cache = vec![Node::file("a".into(), 60), Node::other(9, 40)];
+        let mut top = Node::dir(
+            "top".into(),
+            vec![Node::dir("cache".into(), cache), Node::file("b".into(), 50)],
+        );
+        assert_eq!(top.thin_out(&["cache"], 2, 30), Some(70));
+        assert_eq!((top.size, top.files), (80, 3));
+        assert_eq!(top.children[1].children, [Node::other(2, 30)]);
+        assert_eq!(top.thin_out(&["cache"], 0, 0), Some(30));
+        assert!(top.find(&["cache"]).unwrap().children.is_empty());
+        assert_eq!(top.thin_out(&["gone"], 0, 0), None);
+        assert_eq!((top.size, top.files), (50, 1));
     }
 }

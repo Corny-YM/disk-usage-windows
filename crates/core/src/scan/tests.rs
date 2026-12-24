@@ -47,6 +47,37 @@ fn assert_sums(node: &Node) {
 }
 
 #[test]
+fn the_newest_file_dates_its_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let now = SystemTime::now();
+    let ago = |days: u64| now - Duration::from_secs(days * 24 * 60 * 60);
+    let dated = |path: &str, bytes, at: SystemTime| {
+        use std::os::windows::fs::FileTimesExt;
+        let path = tmp.path().join(path);
+        write(&path, bytes);
+        let times = fs::FileTimes::new().set_modified(at).set_created(at);
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_times(times).unwrap();
+    };
+    dated("a/deep/small.txt", 5000, ago(3));
+    dated("a/big.bin", 2 * MIB, ago(9));
+    dated("b/big.bin", 2 * MIB, ago(20));
+    // From a camera with a wrong clock.
+    dated(
+        "b/small.txt",
+        5000,
+        now + Duration::from_secs(900 * 24 * 60 * 60),
+    );
+
+    let tree = scan_ok(tmp.path()).tree;
+    let day = |days: u64| unix_time(ago(days));
+    assert_eq!(child(&tree, "a").changed, day(3));
+    assert_eq!(child(child(&tree, "a"), "big.bin").changed, day(9));
+    assert_eq!(child(&tree, "b").changed, day(20));
+    assert_eq!(tree.changed, day(3));
+}
+
+#[test]
 fn sizes_add_up() {
     let tmp = tempfile::tempdir().unwrap();
     write(&tmp.path().join("a/big.bin"), 3 * MIB);

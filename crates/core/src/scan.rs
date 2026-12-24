@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::platform::{self, Entry, EntryKind};
 use crate::tree::{Node, SMALL_FILE};
@@ -32,6 +32,10 @@ const REPORTS: usize = 64;
 /// disk sees at once, the better it can put them in order. 32 is also what a
 /// SATA disk can queue. Measured, see `docs/specs/02-bo-quet.md`.
 const DISK_THREADS: usize = 32;
+
+/// Times further ahead than this are a mistake of whoever set them, and would
+/// hide every real change.
+const CLOCK_SLACK: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The part of an NTFS file id that is the position in the file table. The rest
 /// counts how often that position was used again.
@@ -240,6 +244,7 @@ fn scan_with(
     let walk = Walk {
         lister,
         progress,
+        latest: started + CLOCK_SLACK,
         next: AtomicUsize::new(1),
         records: Mutex::new(Vec::new()),
         root_error: Mutex::new(None),
@@ -301,6 +306,8 @@ fn scan_with(
 struct Walk<'p> {
     lister: Lister,
     progress: &'p Progress,
+    /// Later times are not believed.
+    latest: SystemTime,
     /// The next free folder index. A child's is always above its parent's.
     next: AtomicUsize,
     records: Mutex<Vec<Record>>,
@@ -324,8 +331,11 @@ struct Record {
     index: usize,
     parent: usize,
     name: String,
-    large: Vec<(String, Sized)>,
+    /// With the time of their last change.
+    large: Vec<(String, Sized, Option<i64>)>,
     small: Vec<Sized>,
+    /// The last change of a small file.
+    small_changed: Option<i64>,
 }
 
 #[derive(Clone, Copy)]
@@ -373,6 +383,7 @@ impl<'p> Walk<'p> {
         }
         let mut dirs = Vec::new();
         let (mut large, mut small) = (Vec::new(), Vec::new());
+        let mut small_changed = None;
         let (mut files, mut bytes) = (0, 0);
         let listed = self.lister.list(&job.path, |entry| {
             match entry.kind {
@@ -385,9 +396,13 @@ impl<'p> Walk<'p> {
                         bytes: entry.allocated,
                         id: entry.file_id,
                     };
+                    let changed = entry.touched.filter(|at| *at <= self.latest);
+                    let changed = changed.and_then(unix_time);
                     if entry.allocated >= SMALL_FILE {
-                        large.push((entry.name.to_string_lossy().into_owned(), sized));
+                        let name = entry.name.to_string_lossy().into_owned();
+                        large.push((name, sized, changed));
                     } else {
+                        small_changed = small_changed.max(changed);
                         small.push(sized);
                     }
                 }
@@ -454,6 +469,7 @@ impl<'p> Walk<'p> {
             name: job.name,
             large,
             small,
+            small_changed,
         });
         children
     }
@@ -563,16 +579,18 @@ fn assemble(records: Vec<Record>, count: usize, find_links: bool) -> Option<Node
         let mut nodes = std::mem::take(&mut children[index]);
         let (mut files, mut bytes) = (record.small.len() as u64, 0);
         bytes += record.small.iter().map(|f| f.bytes).sum::<u64>();
-        for (name, file) in record.large {
+        let mut small_changed = record.small_changed;
+        for (name, file, changed) in record.large {
             // Further links to a file already counted are worth nothing here.
             if file.bytes == 0 {
                 files += 1;
+                small_changed = small_changed.max(changed);
             } else {
-                nodes.push(Node::file(name, file.bytes));
+                nodes.push(Node::file(name, file.bytes).changed_at(changed));
             }
         }
         if files > 0 {
-            nodes.push(Node::other(files, bytes));
+            nodes.push(Node::other(files, bytes).changed_at(small_changed));
         }
         let node = Node::dir(record.name, nodes);
         if index == 0 {
@@ -594,7 +612,7 @@ fn charge_links_once(slots: &mut [Option<Record>]) {
     let mut stack = vec![0];
     while let Some(index) = stack.pop() {
         if let Some(record) = &mut slots[index] {
-            let files = record.large.iter_mut().map(|(_, f)| f);
+            let files = record.large.iter_mut().map(|(_, f, _)| f);
             for file in files.chain(&mut record.small) {
                 if file.id != 0 && file.bytes != 0 && !seen.insert(file.id) {
                     file.bytes = 0;
@@ -603,6 +621,11 @@ fn charge_links_once(slots: &mut [Option<Record>]) {
         }
         stack.extend(below[index].drain(..).rev());
     }
+}
+
+fn unix_time(at: SystemTime) -> Option<i64> {
+    let since = at.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_secs()).ok()
 }
 
 /// A panic elsewhere cannot leave these lists half-changed.
