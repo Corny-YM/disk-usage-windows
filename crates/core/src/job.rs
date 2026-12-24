@@ -43,7 +43,7 @@ pub fn run(
     progress: &Progress,
 ) -> Result<(Scan, Snapshot), JobError> {
     let _lock = loop {
-        match ScanLock::acquire(if wait { POLL } else { Duration::ZERO }) {
+        match ScanLock::acquire(data_dir, if wait { POLL } else { Duration::ZERO }) {
             Ok(Some(lock)) => break lock,
             Ok(None) if !wait => return Err(JobError::Busy),
             Ok(None) if progress.is_cancelled() => {

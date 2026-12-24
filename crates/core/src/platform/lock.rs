@@ -1,9 +1,11 @@
 //! One scan at a time, across the app and the scheduled background scan.
 
 use std::ffi::OsStr;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::marker::PhantomData;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -22,9 +24,15 @@ pub struct ScanLock {
 }
 
 impl ScanLock {
-    /// `None` when somebody else is still scanning after `wait`.
-    pub fn acquire(wait: Duration) -> io::Result<Option<Self>> {
-        Self::acquire_named(NAME, wait)
+    /// `None` when somebody else is still scanning after `wait`. Only scans
+    /// saved in the same `data_dir` exclude each other, so trying something out
+    /// with separate data does not wait for the real app.
+    pub fn acquire(data_dir: &Path, wait: Duration) -> io::Result<Option<Self>> {
+        // Names have no room for a long path, nor for `\`. The app and its
+        // scheduled scan are the same program and get the same number.
+        let mut hasher = DefaultHasher::new();
+        data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
+        Self::acquire_named(&format!("{NAME}.{:016x}", hasher.finish()), wait)
     }
 
     fn acquire_named(name: &str, wait: Duration) -> io::Result<Option<Self>> {
@@ -59,6 +67,21 @@ impl Drop for ScanLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_data_does_not_wait() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let _held = ScanLock::acquire(a.path(), Duration::ZERO)
+            .unwrap()
+            .unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let take = |dir: &Path| ScanLock::acquire(dir, Duration::ZERO).unwrap();
+                assert!(take(a.path()).is_none());
+                assert!(take(b.path()).is_some());
+            });
+        });
+    }
 
     #[test]
     fn only_one_holder_at_a_time() {

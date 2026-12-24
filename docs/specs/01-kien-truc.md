@@ -72,7 +72,7 @@ Mở app thì dựng lại cây rút gọn từ SQLite để hiện ngay. Muốn
 
 ## Hai tiến trình cùng lúc
 
-App đang mở và lần quét nền có thể chạy đồng thời. Dùng named mutex `Local\DiskUsage.Scan`: lần quét nền thấy đang có quét thì thoát, app thấy đang có quét nền thì báo và chờ. SQLite mở WAL với `busy_timeout`.
+App đang mở và lần quét nền có thể chạy đồng thời. Dùng named mutex `Local\DiskUsage.Scan.<mã của thư mục dữ liệu>`, nên lần chạy thử với `DISKUSAGE_DATA_DIR` riêng không phải chờ app thật: lần quét nền thấy đang có quét thì thoát, app thấy đang có quét nền thì báo và chờ. SQLite mở WAL với `busy_timeout`.
 
 ## File của app
 
