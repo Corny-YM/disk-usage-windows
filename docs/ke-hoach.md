@@ -10,9 +10,9 @@ Mục có chữ **(người dùng)** cần người dùng tự thử trên máy.
 
 Trả lời một câu hỏi: gpui có dùng được trên Windows không?
 
-- [ ] `cargo build --workspace` chạy trên Windows; sửa lỗi nếu có
-- [ ] fmt, clippy, test sạch trên Windows
-- [ ] `diskusage-cli doctor` in đúng thư mục `%LOCALAPPDATA%\DiskUsage`
+- [x] `cargo build --workspace` chạy trên Windows; sửa lỗi nếu có
+- [x] fmt, clippy, test sạch trên Windows
+- [x] `diskusage-cli doctor` in đúng thư mục `%LOCALAPPDATA%\DiskUsage`
 - [ ] CI trên GitHub Actions xanh, nếu người dùng đã đẩy lên GitHub
 - [ ] (người dùng) Gõ tiếng Việt bằng Unikey và bằng bộ gõ của Windows, dòng "App nhận được" đúng
 - [ ] (người dùng) Chữ rõ ở 100%, 125%, 150%
