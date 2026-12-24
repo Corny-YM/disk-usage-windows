@@ -35,3 +35,12 @@ SOFTWARE.
 File chép hoặc phỏng theo:
 
 - `docs/design/`: hình thư mục ở màn Ổ đĩa và Lần mở đầu.
+- `crates/app/src/`: các hình thư mục đó khi vẽ trong app.
+
+## Bộ cài
+
+`installer/Vietnamese.isl` là bản dịch tiếng Việt của memecoder, chép nguyên từ [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/tree/is-7_1_1/Files/Languages/Unofficial).
+
+## Thư viện Rust
+
+Bộ cài và bản zip kèm `LICENSES.txt`, ghi giấy phép của mọi thư viện nằm trong `DiskUsage.exe`. File này do `installer/licenses.ps1` tạo ra khi đóng gói.
