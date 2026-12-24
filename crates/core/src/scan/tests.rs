@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::os::windows::fs::OpenOptionsExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -74,9 +75,141 @@ fn both_listers_agree() {
     let root = platform::canonical(tmp.path()).unwrap();
     let cluster = platform::volume_of(&root).unwrap().cluster;
     let portable = Lister::Portable { cluster };
-    let a = scan_with(&root, Lister::for_path(&root), &Progress::default()).unwrap();
-    let b = scan_with(&root, portable, &Progress::default()).unwrap();
-    assert_eq!(a.tree, b.tree);
+    let batch = Lister::for_path(&root);
+    let a = scan_with(&root, batch, Order::Any, &Progress::default()).unwrap();
+    for (lister, order) in [
+        (portable, Order::Any),
+        (batch, Order::Sweep),
+        (portable, Order::Sweep),
+    ] {
+        let b = scan_with(&root, lister, order, &Progress::default()).unwrap();
+        assert_eq!(a.tree, b.tree);
+    }
+}
+
+/// The order folders are read in must not show in the result, or comparing two
+/// scans would report changes that never happened.
+#[test]
+fn a_sweep_finds_the_same_as_any_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    for i in 0..7 {
+        fs::create_dir(tmp.path().join(i.to_string())).unwrap();
+    }
+    for i in 0..300 {
+        let dir = tmp.path().join(format!("{}/{}/{i}", i % 7, i % 5));
+        write(&dir.join("small.txt"), 5000);
+        if i % 50 == 0 {
+            write(&dir.join("big.bin"), 2 * MIB);
+            let again = tmp.path().join(format!("{}/again-{i}.bin", 6 - i % 7));
+            fs::hard_link(dir.join("big.bin"), again).unwrap();
+        }
+    }
+    let root = platform::canonical(tmp.path()).unwrap();
+    let lister = Lister::for_path(&root);
+    let any = scan_with(&root, lister, Order::Any, &Progress::default()).unwrap();
+    assert_sums(&any.tree);
+    for _ in 0..5 {
+        let progress = Progress::default();
+        let sweep = scan_with(&root, lister, Order::Sweep, &progress).unwrap();
+        assert_eq!((sweep.tree, sweep.dirs), (any.tree.clone(), any.dirs));
+        let finished = progress.take_finished();
+        // Only the newest are kept. The very last is always a top folder, as it
+        // waits for everything in it.
+        assert!(!finished.last().unwrap().path.contains('/'), "{finished:?}");
+    }
+}
+
+fn job_at(progress: &Progress, position: u64, index: usize) -> Job<'_> {
+    Job {
+        index,
+        parent: 0,
+        depth: 1,
+        position,
+        name: String::new(),
+        path: PathBuf::new(),
+        group: Arc::new(Group {
+            path: String::new(),
+            bytes: AtomicU64::new(0),
+            parent: None,
+            progress,
+        }),
+    }
+}
+
+#[test]
+fn a_sweep_goes_one_way_and_then_starts_over() {
+    let progress = Progress::default();
+    let mut waiting = Waiting {
+        jobs: BTreeMap::new(),
+        head: (50, 0),
+        reading: 0,
+    };
+    for (index, position) in [90, 10, 60, 0, 0].into_iter().enumerate() {
+        waiting
+            .jobs
+            .insert((position, index), job_at(&progress, position, index));
+    }
+    let mut order = Vec::new();
+    while let Some(job) = waiting.take() {
+        order.push(job.position);
+        if job.position == 60 {
+            // Found behind the head: left for the next sweep.
+            waiting.jobs.insert((20, 9), job_at(&progress, 20, 9));
+        }
+    }
+    assert_eq!(order, [60, 90, 0, 0, 10, 20]);
+}
+
+/// Holds on every computer; whether Windows would have changed the time without
+/// being asked not to depends on its settings.
+#[test]
+fn a_scan_of_a_spinning_disk_leaves_no_trace() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("a");
+    write(&dir.join("small.txt"), 5000);
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(30 * 24 * 3600);
+    let times = fs::FileTimes::new()
+        .set_accessed(long_ago)
+        .set_modified(long_ago);
+    fs::OpenOptions::new()
+        .access_mode(0x100) // FILE_WRITE_ATTRIBUTES
+        .custom_flags(0x0200_0000) // FILE_FLAG_BACKUP_SEMANTICS
+        .open(&dir)
+        .unwrap()
+        .set_times(times)
+        .unwrap();
+    let before = fs::metadata(&dir).unwrap();
+    let root = platform::canonical(tmp.path()).unwrap();
+    let lister = Lister::for_path(&root).keeping_times();
+    let result = scan_with(&root, lister, Order::Sweep, &Progress::default()).unwrap();
+    assert_eq!((result.dirs, result.errors), (2, 0));
+    let after = fs::metadata(&dir).unwrap();
+    assert_eq!(after.accessed().unwrap(), before.accessed().unwrap());
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+
+    scan_with(
+        &root,
+        Lister::for_path(&root),
+        Order::Any,
+        &Progress::default(),
+    )
+    .unwrap();
+    let plain = fs::metadata(&dir).unwrap().accessed().unwrap();
+    println!(
+        "a plain scan changes it here: {}",
+        plain != before.accessed().unwrap()
+    );
+}
+
+#[test]
+fn a_sweep_can_be_stopped() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(&tmp.path().join("a/b/c.txt"), 10);
+    let root = platform::canonical(tmp.path()).unwrap();
+    let progress = Progress::default();
+    progress.cancel();
+    let result = scan_with(&root, Lister::for_path(&root), Order::Sweep, &progress);
+    assert!(matches!(result, Err(ScanError::Cancelled)));
 }
 
 /// Explorer's "size on disk" for a file kept inside the NTFS file table is 0.
@@ -123,11 +256,11 @@ fn junctions_are_not_followed() {
     let up = tmp.path().join("real").join("up");
     run("cmd", &["/c", "mklink", "/J"], &[&up, tmp.path()]);
     for lister in [
-        Lister::Batch { links: true },
+        Lister::for_path(tmp.path()),
         Lister::Portable { cluster: 4096 },
     ] {
         let root = platform::canonical(tmp.path()).unwrap();
-        let result = scan_with(&root, lister, &Progress::default()).unwrap();
+        let result = scan_with(&root, lister, Order::Any, &Progress::default()).unwrap();
         assert_eq!(result.tree.size, 2 * MIB as u64);
         assert_eq!((result.tree.files, result.dirs), (1, 2));
     }
@@ -225,6 +358,9 @@ fn a_bad_root_is_an_error() {
 #[test]
 fn cancelling() {
     let tmp = tempfile::tempdir().unwrap();
+    for i in 0..7 {
+        fs::create_dir(tmp.path().join(i.to_string())).unwrap();
+    }
     for i in 0..300 {
         write(&tmp.path().join(format!("{i}/{i}/x")), 1);
     }

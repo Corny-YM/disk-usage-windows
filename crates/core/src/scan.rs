@@ -1,17 +1,18 @@
 //! Measuring a folder, in parallel.
 //!
-//! Folders are visited in whatever order threads get to them. Totals are put
+//! Folders are visited in whatever order threads get to them, or, on a spinning
+//! disk, in the order they lie on it (see [`Order`]). Totals are put
 //! together afterwards in a fixed order: that way a file with several hard
 //! links is always charged to the same folder, and comparing two scans does not
 //! show changes that never happened.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fmt;
 use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use crate::platform::{self, Entry, EntryKind};
@@ -26,6 +27,15 @@ const REPORT_DEPTH: usize = 3;
 
 /// Reports kept while nobody collects them.
 const REPORTS: usize = 64;
+
+/// Threads reading a spinning disk. They hardly compute: the more requests the
+/// disk sees at once, the better it can put them in order. 32 is also what a
+/// SATA disk can queue. Measured, see `docs/specs/02-bo-quet.md`.
+const DISK_THREADS: usize = 32;
+
+/// The part of an NTFS file id that is the position in the file table. The rest
+/// counts how often that position was used again.
+const POSITION: u64 = 0xffff_ffff_ffff;
 
 /// Shared between a running scan and whoever shows it.
 #[derive(Default)]
@@ -124,15 +134,44 @@ impl std::error::Error for ScanError {}
 
 pub fn scan(root: &Path, progress: &Progress) -> Result<Scan, ScanError> {
     let root = platform::canonical(root).map_err(ScanError::Root)?;
-    let lister = Lister::for_path(&root);
-    scan_with(&root, lister, progress)
+    let order = Order::for_path(&root);
+    let mut lister = Lister::for_path(&root);
+    if order == Order::Sweep {
+        lister = lister.keeping_times();
+    }
+    scan_with(&root, lister, order, progress)
+}
+
+/// Which folder is read next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Order {
+    /// Whatever is at hand, on every processor. For drives without a head.
+    Any,
+    /// By position in the file table, sweeping from start to end again and
+    /// again, so that the head of a spinning disk travels as little as possible.
+    Sweep,
+}
+
+impl Order {
+    fn for_path(root: &Path) -> Self {
+        let spinning = platform::volume_of(root)
+            .ok()
+            .filter(|v| v.kind != platform::DriveKind::Network)
+            .and_then(|v| platform::is_spinning(&v.root));
+        match spinning {
+            Some(true) => Self::Sweep,
+            _ => Self::Any,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lister {
     /// Whole batches with sizes and ids. `links` when ids are known unique.
+    /// `keep_times` as in [`platform::list_dir`].
     Batch {
         links: bool,
+        keep_times: bool,
     },
     Portable {
         cluster: u64,
@@ -145,9 +184,15 @@ impl Lister {
             Ok(v) if v.kind == platform::DriveKind::Network => {
                 Self::Portable { cluster: v.cluster }
             }
-            Ok(v) if v.file_system.eq_ignore_ascii_case("NTFS") => Self::Batch { links: true },
+            Ok(v) if v.file_system.eq_ignore_ascii_case("NTFS") => Self::Batch {
+                links: true,
+                keep_times: false,
+            },
             // ReFS ids have 128 bits; the 64 we get may collide.
-            Ok(v) if v.file_system.eq_ignore_ascii_case("ReFS") => Self::Batch { links: false },
+            Ok(v) if v.file_system.eq_ignore_ascii_case("ReFS") => Self::Batch {
+                links: false,
+                keep_times: false,
+            },
             Ok(v) => Self::Portable { cluster: v.cluster },
             Err(_) => Self::Portable { cluster: 4096 },
         }
@@ -159,17 +204,34 @@ impl Lister {
         each: impl FnMut(Entry) -> ControlFlow<()>,
     ) -> io::Result<()> {
         match self {
-            Self::Batch { .. } => platform::list_dir(path, each),
+            Self::Batch { keep_times, .. } => platform::list_dir(path, keep_times, each),
             Self::Portable { cluster } => platform::list_dir_portable(path, cluster, each),
         }
     }
 
     fn finds_links(self) -> bool {
-        self == Self::Batch { links: true }
+        matches!(self, Self::Batch { links: true, .. })
+    }
+
+    /// Without a write for every folder read: on a spinning disk those cost as
+    /// much as the reads.
+    fn keeping_times(self) -> Self {
+        match self {
+            Self::Batch { links, .. } => Self::Batch {
+                links,
+                keep_times: true,
+            },
+            other => other,
+        }
     }
 }
 
-fn scan_with(root: &Path, lister: Lister, progress: &Progress) -> Result<Scan, ScanError> {
+fn scan_with(
+    root: &Path,
+    lister: Lister,
+    order: Order,
+    progress: &Progress,
+) -> Result<Scan, ScanError> {
     let started = SystemTime::now();
     if !std::fs::metadata(root).map_err(ScanError::Root)?.is_dir() {
         return Err(ScanError::Root(io::ErrorKind::NotADirectory.into()));
@@ -186,6 +248,7 @@ fn scan_with(root: &Path, lister: Lister, progress: &Progress) -> Result<Scan, S
         index: 0,
         parent: 0,
         depth: 0,
+        position: 0,
         name: shown.to_string_lossy().into_owned(),
         path: root.to_path_buf(),
         group: Arc::new(Group {
@@ -195,11 +258,20 @@ fn scan_with(root: &Path, lister: Lister, progress: &Progress) -> Result<Scan, S
             progress,
         }),
     };
-    let pool = rayon::ThreadPoolBuilder::new()
-        .thread_name(|i| format!("scan-{i}"))
+    let mut pool = rayon::ThreadPoolBuilder::new().thread_name(|i| format!("scan-{i}"));
+    if order == Order::Sweep {
+        pool = pool.num_threads(DISK_THREADS);
+    }
+    let pool = pool
         .build()
         .map_err(|e| ScanError::Root(io::Error::other(e)))?;
-    pool.scope(|scope| walk.visit(scope, first));
+    match order {
+        Order::Any => pool.scope(|scope| walk.visit(scope, first)),
+        Order::Sweep => {
+            let sweep = Sweep::new(first);
+            pool.broadcast(|_| sweep.work(&walk));
+        }
+    }
 
     if progress.is_cancelled() {
         return Err(ScanError::Cancelled);
@@ -240,6 +312,8 @@ struct Job<'p> {
     index: usize,
     parent: usize,
     depth: usize,
+    /// In the file table. Zero when unknown.
+    position: u64,
     name: String,
     path: PathBuf,
     group: Arc<Group<'p>>,
@@ -286,16 +360,23 @@ impl<'p> Walk<'p> {
     where
         'p: 's,
     {
+        for child in self.read(job) {
+            scope.spawn(move |scope| self.visit(scope, child));
+        }
+    }
+
+    /// Measure what is directly inside a folder and return the folders in it.
+    fn read(&self, job: Job<'p>) -> Vec<Job<'p>> {
         let progress = self.progress;
         if progress.is_cancelled() {
-            return;
+            return Vec::new();
         }
         let mut dirs = Vec::new();
         let (mut large, mut small) = (Vec::new(), Vec::new());
         let (mut files, mut bytes) = (0, 0);
         let listed = self.lister.list(&job.path, |entry| {
             match entry.kind {
-                EntryKind::Dir => dirs.push(entry.name),
+                EntryKind::Dir => dirs.push((entry.name, entry.file_id & POSITION)),
                 EntryKind::Link | EntryKind::CloudOnlyDir => {}
                 EntryKind::File => {
                     files += 1;
@@ -320,11 +401,11 @@ impl<'p> Walk<'p> {
         if let Err(e) = listed {
             if job.depth == 0 {
                 *lock(&self.root_error) = Some(e);
-                return;
+                return Vec::new();
             }
             // Deleted since its parent was listed: as if it never existed.
             if e.kind() == io::ErrorKind::NotFound {
-                return;
+                return Vec::new();
             }
             progress.errors.fetch_add(1, Relaxed);
         }
@@ -340,7 +421,8 @@ impl<'p> Walk<'p> {
         }
         // One block of indexes, so that siblings keep the order of the listing.
         let first = self.next.fetch_add(dirs.len(), Relaxed);
-        for (i, name) in dirs.into_iter().enumerate() {
+        let mut children = Vec::with_capacity(dirs.len());
+        for (i, (name, position)) in dirs.into_iter().enumerate() {
             let path = job.path.join(&name);
             let name = name.to_string_lossy().into_owned();
             let group = if depth <= REPORT_DEPTH {
@@ -356,15 +438,15 @@ impl<'p> Walk<'p> {
             } else {
                 job.group.clone()
             };
-            let child = Job {
+            children.push(Job {
                 index: first + i,
                 parent: job.index,
                 depth,
+                position,
                 name,
                 path,
                 group,
-            };
-            scope.spawn(move |scope| self.visit(scope, child));
+            });
         }
         lock(&self.records).push(Record {
             index: job.index,
@@ -373,6 +455,89 @@ impl<'p> Walk<'p> {
             large,
             small,
         });
+        children
+    }
+}
+
+/// The folders waiting to be read from a spinning disk.
+struct Sweep<'p> {
+    waiting: Mutex<Waiting<'p>>,
+    changed: Condvar,
+}
+
+struct Waiting<'p> {
+    /// By position, then by index because unknown positions are all zero.
+    jobs: BTreeMap<(u64, usize), Job<'p>>,
+    /// Where the disk was last sent.
+    head: (u64, usize),
+    /// Folders being read now, which may still add to `jobs`.
+    reading: usize,
+}
+
+impl<'p> Waiting<'p> {
+    /// The next folder ahead of the head, or the first one of a new sweep.
+    fn take(&mut self) -> Option<Job<'p>> {
+        let ahead = self.jobs.range(self.head..).next();
+        let key = *ahead.or_else(|| self.jobs.iter().next())?.0;
+        self.head = key;
+        self.jobs.remove(&key)
+    }
+}
+
+impl<'p> Sweep<'p> {
+    fn new(first: Job<'p>) -> Self {
+        Self {
+            waiting: Mutex::new(Waiting {
+                jobs: BTreeMap::from([((0, 0), first)]),
+                head: (0, 0),
+                reading: 0,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    /// Read folders until none is left. Runs on several threads at once.
+    fn work(&self, walk: &Walk<'p>) {
+        let mut waiting = lock(&self.waiting);
+        loop {
+            if let Some(job) = waiting.take() {
+                waiting.reading += 1;
+                drop(waiting);
+                let mut done = Reading {
+                    sweep: self,
+                    found: Vec::new(),
+                };
+                done.found = walk.read(job);
+                drop(done);
+                waiting = lock(&self.waiting);
+            } else if waiting.reading == 0 {
+                return;
+            } else {
+                waiting = self
+                    .changed
+                    .wait(waiting)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+    }
+}
+
+/// Hands over what was found when dropped, even by a panic: otherwise the other
+/// threads would wait forever.
+struct Reading<'a, 'p> {
+    sweep: &'a Sweep<'p>,
+    found: Vec<Job<'p>>,
+}
+
+impl Drop for Reading<'_, '_> {
+    fn drop(&mut self) {
+        let mut waiting = lock(&self.sweep.waiting);
+        waiting.reading -= 1;
+        for job in self.found.drain(..) {
+            waiting.jobs.insert((job.position, job.index), job);
+        }
+        drop(waiting);
+        self.sweep.changed.notify_all();
     }
 }
 

@@ -14,7 +14,28 @@ Rồi gọi `GetFileInformationByHandleEx` với `FileIdBothDirectoryRestartInfo
 
 Bộ đệm phải canh lề 8 byte. Bỏ qua `.` và `..`. Bản ghi kế tiếp nằm ở `NextEntryOffset`; bằng 0 là hết.
 
-Thư mục con chạy song song bằng rayon.
+Thư mục con chạy song song bằng rayon, mỗi bộ xử lý một luồng, gặp đâu đọc đó. Ổ cứng quay thì khác, xem dưới đây.
+
+## Ổ cứng quay
+
+Đọc mỗi thư mục là một hai lần đọc 4 KB rải rác. SSD không ngại, còn ổ quay phải chờ đầu đọc nên thứ tự đọc quyết định tốc độ.
+
+Nhận biết bằng `IOCTL_STORAGE_QUERY_PROPERTY` với `StorageDeviceSeekPenaltyProperty`, mở ổ với quyền truy cập 0 nên không cần quản trị. Ổ không trả lời (nhiều hộp USB) thì coi như SSD. Với ổ quay:
+
+- **Đọc theo vị trí.** Hàng chờ xếp theo 48 bit thấp của `FileId`, tức chỗ của thư mục trong bảng MFT. Đọc một chiều từ đầu tới cuối, hết thì quay lại từ đầu. Vì vậy các thư mục gần gốc thường xong muộn, và màn Đang quét hiện thư mục đã xong chậm hơn so với SSD.
+- **32 luồng**, bằng số lệnh ổ SATA xếp hàng được.
+- **Không để Windows ghi giờ truy cập.** Khi tính năng này đang bật, liệt kê thư mục nào là Windows ghi lại giờ truy cập của thư mục đó. Mở thêm quyền `FILE_WRITE_ATTRIBUTES` rồi gọi `SetFileTime` với giờ truy cập `0xFFFFFFFF` hai nửa là cách Microsoft mô tả để tắt việc ghi cho riêng handle đó. Không được cấp quyền thì mở như thường. Không dùng cho SSD: lợi ít, mà xin quyền ghi có thể làm tính năng chống mã độc tống tiền của Windows chú ý.
+
+Đo ngày 24/12/2026 trên ST1000LM035 (1 TB, 5400 vòng/phút), bốn cách thay phiên nhau mỗi 2 giây trên cùng một hàng chờ, 9 lượt, tính theo thư mục mỗi giây:
+
+| Cách | Trung vị | Thấp nhất |
+|---|---|---|
+| Gặp đâu đọc đó, 8 luồng (cũ) | 83 | 15 |
+| Theo vị trí, 8 luồng | 89 | 24 |
+| Theo vị trí, 16 luồng | 181 | 36 |
+| Theo vị trí, 32 luồng | 248 | 163 |
+
+Số liệu dao động mạnh vì bản thân ổ này lúc nhanh lúc chậm, có lúc một lần đọc mất gần 1 giây dù không ai quét.
 
 ## Trường hợp đặc biệt
 

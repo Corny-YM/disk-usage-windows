@@ -48,7 +48,7 @@ fn likely_open(folder: &Path) -> Vec<PathBuf> {
             break;
         }
         // What cannot be read cannot be asked about either.
-        let _ = list_dir(&dir, |entry| {
+        let _ = list_dir(&dir, false, |entry| {
             let path = dir.join(&entry.name);
             match entry.kind {
                 EntryKind::Dir => waiting.push(path),

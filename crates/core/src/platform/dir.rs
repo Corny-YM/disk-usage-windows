@@ -11,15 +11,17 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, HANDLE, NO_ERROR, SetLastError,
+    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, FILETIME, GetLastError, HANDLE, NO_ERROR,
+    SetLastError,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_OFFLINE,
     FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo,
-    GetCompressedFileSizeW, GetFileInformationByHandleEx, INVALID_FILE_SIZE, OPEN_EXISTING,
+    FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, FileIdBothDirectoryInfo,
+    FileIdBothDirectoryRestartInfo, GetCompressedFileSizeW, GetFileInformationByHandleEx,
+    INVALID_FILE_SIZE, OPEN_EXISTING, SetFileTime,
 };
 use windows::core::PCWSTR;
 
@@ -64,8 +66,20 @@ thread_local! {
 
 /// Call `each` for everything directly inside `path`, until it breaks.
 /// `path` needs the `\\?\` prefix. For NTFS and ReFS.
-pub fn list_dir(path: &Path, mut each: impl FnMut(Entry) -> ControlFlow<()>) -> io::Result<()> {
-    let dir = open_dir(path)?;
+///
+/// Windows may note in every folder when it was last listed, which means a
+/// write for each one. With `keep_times` it is asked not to.
+pub fn list_dir(
+    path: &Path,
+    keep_times: bool,
+    mut each: impl FnMut(Entry) -> ControlFlow<()>,
+) -> io::Result<()> {
+    let dir = match keep_times.then(|| open_dir_keeping_times(path)) {
+        Some(Ok(dir)) => dir,
+        // Not ours to change, or the drive is write-protected. Reading may
+        // still be fine.
+        _ => open_dir(path, FILE_LIST_DIRECTORY.0)?,
+    };
     let mut buffer = BUFFER.take();
     buffer.resize(BUFFER_BYTES / 8, 0);
     let result = read_all(&dir, path, &mut buffer, &mut each);
@@ -73,13 +87,27 @@ pub fn list_dir(path: &Path, mut each: impl FnMut(Entry) -> ControlFlow<()>) -> 
     result
 }
 
-fn open_dir(path: &Path) -> io::Result<OwnedHandle> {
+fn open_dir_keeping_times(path: &Path) -> io::Result<OwnedHandle> {
+    let dir = open_dir(path, FILE_LIST_DIRECTORY.0 | FILE_WRITE_ATTRIBUTES.0)?;
+    // Documented to mean: do not record what is done through this handle.
+    let never = FILETIME {
+        dwLowDateTime: u32::MAX,
+        dwHighDateTime: u32::MAX,
+    };
+    // SAFETY: the handle is open with the right this needs, and `never` lives
+    // through the call.
+    unsafe { SetFileTime(HANDLE(dir.as_raw_handle()), None, Some(&never), None) }
+        .map_err(io_error)?;
+    Ok(dir)
+}
+
+fn open_dir(path: &Path, access: u32) -> io::Result<OwnedHandle> {
     let name = wide(path.as_os_str());
     // SAFETY: `name` is null-terminated and outlives the call.
     let handle = unsafe {
         CreateFileW(
             PCWSTR(name.as_ptr()),
-            FILE_LIST_DIRECTORY.0,
+            access,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             None,
             OPEN_EXISTING,
