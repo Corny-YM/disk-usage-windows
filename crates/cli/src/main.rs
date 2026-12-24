@@ -6,9 +6,11 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use diskusage_core::history::{self, Change, Since};
 use diskusage_core::platform::{self, DriveKind};
 use diskusage_core::scan::{self, Progress};
+use diskusage_core::store::{Store, Trigger};
 use diskusage_core::tree::NodeKind;
 use diskusage_core::{format, paths};
 
@@ -31,7 +33,37 @@ enum Command {
         /// Số mục lớn nhất cần hiện
         #[arg(long, default_value_t = 20)]
         top: usize,
+        /// Lưu vào lịch sử
+        #[arg(long)]
+        save: bool,
     },
+    /// Các lần quét đã lưu của một thư mục
+    History { path: PathBuf },
+    /// So lần quét mới nhất với một lần trước đó
+    Diff {
+        path: PathBuf,
+        #[arg(long, value_enum, default_value_t = SinceArg::Previous)]
+        since: SinceArg,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SinceArg {
+    Previous,
+    Day,
+    Week,
+    Month,
+}
+
+impl From<SinceArg> for Since {
+    fn from(since: SinceArg) -> Self {
+        match since {
+            SinceArg::Previous => Self::Previous,
+            SinceArg::Day => Self::Day,
+            SinceArg::Week => Self::Week,
+            SinceArg::Month => Self::Month,
+        }
+    }
 }
 
 fn main() -> Result<()> {
@@ -41,7 +73,9 @@ fn main() -> Result<()> {
             volumes();
             Ok(())
         }
-        Command::Scan { path, top } => scan(&path, top),
+        Command::Scan { path, top, save } => scan(&path, top, save),
+        Command::History { path } => history(&path),
+        Command::Diff { path, since } => diff(&path, since.into()),
     }
 }
 
@@ -77,7 +111,7 @@ fn volumes() {
     }
 }
 
-fn scan(path: &Path, top: usize) -> Result<()> {
+fn scan(path: &Path, top: usize, save: bool) -> Result<()> {
     let progress = Progress::default();
     let started = Instant::now();
     let result = std::thread::scope(|s| {
@@ -119,6 +153,67 @@ fn scan(path: &Path, top: usize) -> Result<()> {
             NodeKind::Other => format!("({} tệp nhỏ)", format::count(node.files)),
         };
         println!("{:>12}  {name}", format::bytes(node.size));
+    }
+    if save {
+        Store::open(&paths::data_dir()?)?.save(&result, Trigger::Cli)?;
+        println!("Đã lưu vào lịch sử");
+    }
+    Ok(())
+}
+
+/// The name a place has in the history. A drive that is away keeps its scans.
+fn root_of(path: &Path) -> String {
+    let path = platform::canonical(path).unwrap_or_else(|_| path.to_path_buf());
+    platform::plain(&path).to_string_lossy().into_owned()
+}
+
+fn history(path: &Path) -> Result<()> {
+    let root = root_of(path);
+    let snapshots = Store::open(&paths::data_dir()?)?.snapshots(&root)?;
+    println!("{root}: {} lần quét", snapshots.len());
+    for s in snapshots {
+        println!(
+            "{}  {:>10}  {} tệp  {:?}",
+            format::date_time(s.started_at),
+            format::bytes(s.total_bytes),
+            format::count(s.file_count),
+            s.trigger,
+        );
+    }
+    Ok(())
+}
+
+fn diff(path: &Path, since: Since) -> Result<()> {
+    let store = Store::open(&paths::data_dir()?)?;
+    let snapshots = store.snapshots(&root_of(path))?;
+    let Some(base) = history::baseline(&snapshots, since) else {
+        println!("Quét thêm một lần nữa để so sánh");
+        return Ok(());
+    };
+    let changes = history::compare(
+        &store.dirs(base.snapshot.id)?,
+        &store.dirs(snapshots[0].id)?,
+    );
+    println!(
+        "So với {}: {}",
+        format::date_time(base.snapshot.started_at),
+        format::delta(changes.total)
+    );
+    if changes.grown.is_empty() && changes.shrunk.is_empty() {
+        println!("Không có thay đổi nào trên 10 MB");
+    }
+    for Change { path, delta, exact } in changes.grown.iter().chain(&changes.shrunk) {
+        let amount = match (exact, *delta > 0) {
+            (true, _) => format::delta(*delta),
+            (false, true) => "mới vượt 50 MB".into(),
+            (false, false) => "còn dưới 50 MB".into(),
+        };
+        let path = if path.is_empty() {
+            "(ngay trong thư mục này)"
+        } else {
+            path
+        };
+        println!("{amount:>16}  {}", path.replace('/', "\\"));
     }
     Ok(())
 }

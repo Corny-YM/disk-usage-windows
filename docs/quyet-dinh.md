@@ -47,6 +47,9 @@ Ghi tên, phiên bản và lý do mỗi khi thêm.
 |---|---|
 | `windows` 0.62.2 | Gọi Win32. Cùng phiên bản gpui đang dùng |
 | `rayon` 1.12 | Quét song song |
+| `rusqlite` 0.44 với `bundled` | Lịch sử quét. SQLite nằm luôn trong file `.exe` |
+| `serde` 1, `serde_json` 1 | Đọc ghi `settings.json` |
+| `chrono` 0.4, chỉ bật `clock` | Giờ địa phương để hiện ngày và gộp biểu đồ theo ngày |
 | `tempfile` 3 (chỉ cho test) | Thư mục tạm tự xoá sau mỗi test |
 
 Dự kiến thêm: `trash` từ 5.4.2 (Thùng rác).

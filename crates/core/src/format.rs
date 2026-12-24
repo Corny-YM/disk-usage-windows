@@ -3,6 +3,8 @@
 //! File Explorer counts in 1024s but writes "GB", so we do the same: otherwise
 //! our numbers would never agree with the ones users check them against.
 
+use chrono::{Local, TimeZone};
+
 const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
 
 /// One decimal and a comma: "142,6 GB".
@@ -39,6 +41,14 @@ pub fn count(n: u64) -> String {
     out
 }
 
+/// Local date and time of a Unix timestamp: "24/12/2026 17:40".
+pub fn date_time(at: i64) -> String {
+    match Local.timestamp_opt(at, 0).earliest() {
+        Some(time) => time.format("%d/%m/%Y %H:%M").to_string(),
+        None => "không rõ".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,6 +76,13 @@ mod tests {
         assert_eq!(count(999), "999");
         assert_eq!(count(1000), "1.000");
         assert_eq!(count(1_234_567), "1.234.567");
+    }
+
+    #[test]
+    fn dates() {
+        let at = Local.with_ymd_and_hms(2026, 12, 4, 7, 5, 9).unwrap();
+        assert_eq!(date_time(at.timestamp()), "04/12/2026 07:05");
+        assert_eq!(date_time(i64::MAX), "không rõ");
     }
 
     #[test]

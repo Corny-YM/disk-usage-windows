@@ -2,7 +2,7 @@
 
 Làm lần lượt từng mốc. Mốc sau chỉ bắt đầu khi mốc trước đạt mọi mục "Xong khi". Đánh dấu `[x]` ngay khi một việc xong và đã kiểm tra.
 
-**Đang ở:** M2
+**Đang ở:** M3
 
 Mục có chữ **(người dùng)** cần người dùng tự thử trên máy. Claude chuẩn bị, hướng dẫn từng bước rồi chờ kết quả, không tự đánh dấu.
 
@@ -41,13 +41,13 @@ Spec: `01-kien-truc.md`, `02-bo-quet.md`
 
 Spec: `03-lich-su.md`
 
-- [ ] `settings.json`: nơi quét và lịch
-- [ ] `store`: SQLite, lưu và đọc lại một lần quét
-- [ ] `history`: mốc so sánh, thư mục thay đổi, thu gọn về thư mục gây ra thay đổi
-- [ ] CLI: `history`, `diff`
-- [ ] Test với dữ liệu tạo sẵn cho 7 và 30 ngày
+- [x] `settings.json`: nơi quét và lịch
+- [x] `store`: SQLite, lưu và đọc lại một lần quét
+- [x] `history`: mốc so sánh, thư mục thay đổi, thu gọn về thư mục gây ra thay đổi
+- [x] CLI: `history`, `diff`
+- [x] Test với dữ liệu tạo sẵn cho 7 và 30 ngày
 
-**Xong khi:** quét hai lần, giữa hai lần thêm một file lớn, `diff` chỉ đúng thư mục chứa file đó.
+**Xong khi:** (đã đạt) quét hai lần, giữa hai lần thêm một file lớn, `diff` chỉ đúng thư mục chứa file đó.
 
 ## M3. Giao diện
 
