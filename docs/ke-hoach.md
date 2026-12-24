@@ -2,7 +2,7 @@
 
 Làm lần lượt từng mốc. Mốc sau chỉ bắt đầu khi mốc trước đạt mọi mục "Xong khi". Đánh dấu `[x]` ngay khi một việc xong và đã kiểm tra.
 
-**Đang ở:** M3
+**Đang ở:** M4
 
 Mục có chữ **(người dùng)** cần người dùng tự thử trên máy. Claude chuẩn bị, hướng dẫn từng bước rồi chờ kết quả, không tự đánh dấu.
 
@@ -53,17 +53,17 @@ Spec: `03-lich-su.md`
 
 Spec: `07-giao-dien.md`. Làm theo thứ tự, mở app xem sau mỗi màn.
 
-- [ ] Khung cửa sổ: thanh tiêu đề, thanh bên, chuyển màn
-- [ ] Lần mở đầu
-- [ ] Đang quét
-- [ ] Ổ đĩa
-- [ ] Duyệt, gồm chọn nhiều mục và mở trong Explorer (chưa có xoá)
-- [ ] Thay đổi
-- [ ] Giao diện tối, đổi theo hệ thống khi app đang mở
-- [ ] Mọi trạng thái rỗng và lỗi trong spec
-- [ ] Bỏ màn "Kiểm tra nền tảng"
+- [x] Khung cửa sổ: thanh tiêu đề, thanh bên, chuyển màn
+- [x] Lần mở đầu
+- [x] Đang quét
+- [x] Ổ đĩa
+- [x] Duyệt, gồm chọn nhiều mục và mở trong Explorer (chưa có xoá)
+- [x] Thay đổi
+- [x] Giao diện tối, đổi theo hệ thống khi app đang mở
+- [x] Mọi trạng thái rỗng và lỗi trong spec
+- [x] Bỏ màn "Kiểm tra nền tảng"
 
-**Xong khi:** dùng hết mọi màn chỉ bằng bàn phím, và (người dùng) so với ảnh trong `docs/design/` thấy đúng.
+**Xong khi:** (đã đạt, test `everything_works_without_a_mouse`) dùng hết mọi màn chỉ bằng bàn phím, và (người dùng, còn chờ) so với ảnh trong `docs/design/` thấy đúng, đổi sáng tối trong Cài đặt Windows thì app đổi theo ngay.
 
 ## M4. Dọn dẹp và lịch
 

@@ -13,5 +13,9 @@ path = "src/main.rs"
 gpui-kit.workspace = true
 diskusage-core.workspace = true
 
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile = "3"
+
 [lints]
 workspace = true

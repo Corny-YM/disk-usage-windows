@@ -19,6 +19,8 @@ pub struct Settings {
     /// Canonical paths, as [`crate::scan::Scan::root`] spells them.
     pub places: Vec<String>,
     pub schedule: Schedule,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPlace>,
     /// Written by a newer version of the app; kept so that saving loses nothing.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
@@ -42,6 +44,7 @@ impl Default for Settings {
             version: VERSION,
             places: Vec::new(),
             schedule: Schedule::default(),
+            window: None,
             unknown: Map::new(),
         }
     }
@@ -57,6 +60,17 @@ impl Default for Schedule {
             unknown: Map::new(),
         }
     }
+}
+
+/// Where the window was when it closed, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub maximized: bool,
 }
 
 #[derive(Debug)]

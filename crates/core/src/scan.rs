@@ -37,6 +37,7 @@ pub struct Progress {
     /// Folders that could not be read.
     pub errors: AtomicU64,
     cancel: AtomicBool,
+    waiting: AtomicBool,
     finished: Mutex<VecDeque<Finished>>,
 }
 
@@ -56,6 +57,15 @@ impl Progress {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Relaxed)
+    }
+
+    /// Another scan has to end before this one starts.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.load(Relaxed)
+    }
+
+    pub(crate) fn set_waiting(&self, waiting: bool) {
+        self.waiting.store(waiting, Relaxed);
     }
 
     /// Folders finished since the last call, oldest first.

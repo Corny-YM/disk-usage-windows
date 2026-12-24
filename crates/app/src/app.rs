@@ -1,0 +1,932 @@
+//! The state behind every screen, and what the user can do to it. Drawing is in
+//! the screen modules.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use diskusage_core::history::Since;
+use diskusage_core::job::{self, JobError};
+use diskusage_core::overview::{self, Comparison, Overview};
+use diskusage_core::platform::{self, Volume};
+use diskusage_core::scan::{Finished, Progress, Scan, ScanError};
+use diskusage_core::settings::{self, Settings, WindowPlace};
+use diskusage_core::store::{Snapshot, Store, Trigger};
+use diskusage_core::tree::{Node, NodeKind};
+use gpui_kit::{
+    AppContext, ClipboardItem, Context, FocusHandle, PathPromptOptions, ScrollStrategy,
+    Subscription, UniformListScrollHandle, Window, WindowBounds, actions,
+};
+
+use crate::model::{self, Offer};
+use crate::selection::Selection;
+use crate::theme;
+
+actions!(
+    disk_usage,
+    [
+        Quit,
+        StartScan,
+        GoDrive,
+        GoBrowse,
+        GoChanges,
+        FolderUp,
+        OpenRow,
+        SelectAll,
+        Dismiss,
+        RowUp,
+        RowDown,
+        RowUpExtend,
+        RowDownExtend,
+        RowFirst,
+        RowLast,
+    ]
+);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// First run, and "Thêm nơi quét" later.
+    Pick,
+    Drive,
+    Browse,
+    Changes,
+    Scanning,
+}
+
+/// One entry of the side bar.
+pub struct Place {
+    pub root: String,
+    /// `None` while its drive is away.
+    pub volume: Option<Volume>,
+    pub overview: Option<Overview>,
+    /// The tree is from a scan of this session: complete, and safe to act on.
+    pub live: bool,
+    pub loading: bool,
+}
+
+impl Place {
+    fn new(root: String) -> Self {
+        Self {
+            root,
+            volume: None,
+            overview: None,
+            live: false,
+            loading: true,
+        }
+    }
+
+    pub fn name(&self) -> String {
+        model::place_name(&self.root, self.volume.as_ref())
+    }
+
+    pub fn is_drive(&self) -> bool {
+        model::drive_letter(&self.root).is_some()
+    }
+}
+
+pub struct RunningScan {
+    pub root: String,
+    pub progress: Arc<Progress>,
+    pub started: Instant,
+    /// Total bytes the percentage is measured against.
+    pub expected: u64,
+    pub cards: VecDeque<Card>,
+    /// Cards shown so far; also picks the colour of the next one.
+    pub card_count: usize,
+    next_card: Option<Finished>,
+}
+
+/// A finished folder sliding by.
+pub struct Card {
+    pub name: String,
+    pub number: usize,
+    pub since: Instant,
+}
+
+pub const CARDS: usize = 5;
+const CARD_EVERY: Duration = Duration::from_millis(450);
+const FRAME: Duration = Duration::from_millis(33);
+
+#[derive(Default)]
+pub struct Browse {
+    /// Folder names from the place down to the open folder.
+    pub path: Vec<String>,
+    pub selection: Selection,
+    pub scroll: UniformListScrollHandle,
+}
+
+#[derive(Default)]
+pub struct Picker {
+    pub offers: Option<Vec<Offer>>,
+}
+
+pub struct DiskUsage {
+    data_dir: PathBuf,
+    pub settings: Settings,
+    /// False when the file could not be read; then it is never written either.
+    can_save: bool,
+    pub places: Vec<Place>,
+    pub current: usize,
+    pub screen: Screen,
+    /// Where to return when the scan or the picker is left.
+    back: Screen,
+    pub notice: Option<String>,
+    pub scan: Option<RunningScan>,
+    /// The place whose scan failed, and why.
+    pub failed: Option<(String, String)>,
+    queue: VecDeque<String>,
+    pub picker: Picker,
+    pub browse: Browse,
+    pub since: Since,
+    pub animate: bool,
+    pub focus: FocusHandle,
+    pub list_focus: FocusHandle,
+    _appearance: Subscription,
+}
+
+enum Outcome {
+    Done(Box<Overview>, Option<String>),
+    Cancelled,
+    Failed(String),
+}
+
+impl DiskUsage {
+    pub fn new(data_dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (settings, notice, can_save) = match settings::load(&data_dir) {
+            Ok(loaded) if loaded.was_damaged => (
+                loaded.settings,
+                Some(
+                    "File cài đặt bị hỏng nên app dùng cài đặt mặc định. Bản hỏng được giữ lại với tên settings.bad.json."
+                        .to_owned(),
+                ),
+                true,
+            ),
+            Ok(loaded) => (loaded.settings, None, true),
+            Err(e) => (
+                Settings::default(),
+                Some(format!("{e:#}. Thay đổi trong phiên này sẽ không được lưu.")),
+                false,
+            ),
+        };
+        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
+            theme::follow_system(Some(window), cx);
+            cx.notify();
+        });
+        let list_focus = cx.focus_handle().tab_stop(true);
+        let mut this = Self {
+            data_dir,
+            can_save,
+            places: settings.places.iter().cloned().map(Place::new).collect(),
+            settings,
+            current: 0,
+            screen: Screen::Drive,
+            back: Screen::Drive,
+            notice,
+            scan: None,
+            failed: None,
+            queue: VecDeque::new(),
+            picker: Picker::default(),
+            browse: Browse::default(),
+            since: Since::Week,
+            animate: platform::animations_enabled(),
+            focus: cx.focus_handle(),
+            list_focus,
+            _appearance: appearance,
+        };
+        if this.places.is_empty() {
+            this.open_picker(window, cx);
+        }
+        for i in 0..this.places.len() {
+            this.load_place(this.places[i].root.clone(), cx);
+        }
+        window.focus(&this.focus, cx);
+        // "2 giờ trước" would otherwise go stale in an idle window.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        this
+    }
+
+    // Places
+
+    pub fn place(&self) -> Option<&Place> {
+        self.places.get(self.current)
+    }
+
+    pub fn comparison(&self, since: Since) -> Option<&Comparison> {
+        let index = Since::ALL.iter().position(|&s| s == since)?;
+        self.place()?.overview.as_ref()?.comparisons[index].as_ref()
+    }
+
+    pub fn select_place(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.current = index;
+        self.browse = Browse::default();
+        let screen = match self.screen {
+            Screen::Pick | Screen::Scanning => Screen::Drive,
+            other => other,
+        };
+        self.go(screen, window, cx);
+    }
+
+    /// Read the drive and the history of one place in the background.
+    fn load_place(&mut self, root: String, cx: &mut Context<Self>) {
+        let data_dir = self.data_dir.clone();
+        let wanted = root.clone();
+        let work = cx.background_spawn(async move {
+            let volume = present_volume(&wanted);
+            let overview = Store::open(&data_dir).and_then(|store| overview::load(&store, &wanted));
+            (volume, overview)
+        });
+        cx.spawn(async move |this, cx| {
+            let (volume, overview) = work.await;
+            this.update(cx, |this, cx| {
+                let Some(place) = this.places.iter_mut().find(|p| p.root == root) else {
+                    return;
+                };
+                place.volume = volume;
+                place.loading = false;
+                match overview {
+                    // A scan that ended meanwhile knows better.
+                    Ok(overview) if !place.live => place.overview = overview,
+                    Ok(_) => {}
+                    Err(e) => this.notice = Some(format!("{e:#}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn save_settings(&mut self) {
+        if !self.can_save {
+            return;
+        }
+        if let Err(e) = settings::save(&self.data_dir, &self.settings) {
+            self.notice = Some(format!("{e:#}"));
+        }
+    }
+
+    pub fn remember_window(&mut self, window: &Window) {
+        let (bounds, maximized) = match window.window_bounds() {
+            WindowBounds::Windowed(b) => (b, false),
+            WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (b, true),
+        };
+        let place = WindowPlace {
+            x: bounds.origin.x.as_f32(),
+            y: bounds.origin.y.as_f32(),
+            width: bounds.size.width.as_f32(),
+            height: bounds.size.height.as_f32(),
+            maximized,
+        };
+        if self.settings.window != Some(place) {
+            self.settings.window = Some(place);
+            self.save_settings();
+        }
+    }
+
+    // Moving between screens
+
+    pub fn go(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        self.screen = screen;
+        // The focused button may be gone; keys must keep working.
+        let focus = match screen {
+            Screen::Browse => &self.list_focus,
+            _ => &self.focus,
+        };
+        window.focus(&focus.clone(), cx);
+        cx.notify();
+    }
+
+    /// For the shortcuts, which do nothing before there is a place to show.
+    pub fn go_if_ready(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.places.is_empty() {
+            self.go(screen, window, cx);
+        }
+    }
+
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(self.back, window, cx);
+    }
+
+    fn remember_screen(&mut self) {
+        if !matches!(self.screen, Screen::Pick | Screen::Scanning) {
+            self.back = self.screen;
+        }
+    }
+
+    // Choosing places
+
+    pub fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember_screen();
+        self.picker = Picker::default();
+        let have: Vec<String> = self.places.iter().map(|p| p.root.clone()).collect();
+        let work = cx.background_spawn(async move {
+            let profile = platform::known_folders()?.profile;
+            let profile = platform::canonical(&profile)?;
+            let profile = platform::plain(&profile).to_string_lossy().into_owned();
+            let volumes = platform::volumes();
+            std::io::Result::Ok(model::offers(&profile, &volumes, &have, have.is_empty()))
+        });
+        cx.spawn(async move |this, cx| {
+            let offers = work.await;
+            this.update(cx, |this, cx| {
+                match offers {
+                    Ok(offers) => this.picker.offers = Some(offers),
+                    Err(e) => {
+                        this.picker.offers = Some(Vec::new());
+                        this.notice = Some(format!("Không xem được các ổ đĩa: {e}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        self.go(Screen::Pick, window, cx);
+    }
+
+    pub fn toggle_offer(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(offer) = self.picker.offers.as_mut().and_then(|o| o.get_mut(index)) {
+            offer.on = !offer.on;
+            cx.notify();
+        }
+    }
+
+    pub fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Chọn thư mục".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let roots = cx
+                .background_spawn(async move {
+                    paths
+                        .iter()
+                        .map(|path| {
+                            let path = platform::canonical(path).ok()?;
+                            platform::plain(&path).to_str().map(str::to_owned)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                for root in roots {
+                    match root {
+                        Some(root) => this.offer_folder(root),
+                        None => {
+                            this.notice = Some("Không mở được thư mục vừa chọn.".into());
+                        }
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn offer_folder(&mut self, root: String) {
+        if self.places.iter().any(|p| p.root == root) {
+            self.notice = Some(format!("{root} đã có trong danh sách."));
+            return;
+        }
+        let offers = self.picker.offers.get_or_insert_default();
+        if let Some(offer) = offers.iter_mut().find(|o| o.root == root) {
+            offer.on = true;
+            return;
+        }
+        offers.push(Offer {
+            title: model::short_name(&root),
+            detail: root.clone(),
+            side: String::new(),
+            on: true,
+            root,
+        });
+    }
+
+    pub fn has_choice(&self) -> bool {
+        let offers = self.picker.offers.as_deref().unwrap_or_default();
+        offers.iter().any(|o| o.on)
+    }
+
+    /// Add the chosen places and scan them one after another.
+    pub fn accept_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen: Vec<String> = self
+            .picker
+            .offers
+            .take()
+            .into_iter()
+            .flatten()
+            .filter(|o| o.on)
+            .map(|o| o.root)
+            .collect();
+        let Some(first) = chosen.first().cloned() else {
+            return;
+        };
+        for root in &chosen {
+            self.places.push(Place::new(root.clone()));
+            self.settings.places.push(root.clone());
+            self.load_place(root.clone(), cx);
+        }
+        self.save_settings();
+        self.current = self
+            .places
+            .iter()
+            .position(|p| p.root == first)
+            .unwrap_or(0);
+        self.browse = Browse::default();
+        self.back = Screen::Drive;
+        self.queue.extend(chosen);
+        if self.scan.is_none() {
+            self.next_in_queue(window, cx);
+        }
+        self.go(Screen::Scanning, window, cx);
+    }
+
+    // Scanning
+
+    pub fn scan_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(place) = self.place() else {
+            return;
+        };
+        let root = place.root.clone();
+        self.remember_screen();
+        self.failed = None;
+        match &self.scan {
+            Some(running) if running.root != root => {
+                if !self.queue.contains(&root) {
+                    self.queue.push_back(root);
+                }
+            }
+            Some(_) => {}
+            None => self.start_scan(root, window, cx),
+        }
+        self.go(Screen::Scanning, window, cx);
+    }
+
+    /// Back to the running scan.
+    pub fn show_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember_screen();
+        self.go(Screen::Scanning, window, cx);
+    }
+
+    /// Scan again what failed, whichever place is current by now.
+    pub fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((root, _)) = self.failed.take() {
+            self.start_scan(root, window, cx);
+            cx.notify();
+        }
+    }
+
+    fn next_in_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.queue.pop_front() {
+            Some(root) => {
+                self.start_scan(root, window, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn start_scan(&mut self, root: String, window: &mut Window, cx: &mut Context<Self>) {
+        let progress = Arc::new(Progress::default());
+        let expected =
+            self.places
+                .iter()
+                .find(|p| p.root == root)
+                .and_then(|p| match &p.overview {
+                    Some(overview) => Some(overview.latest.total_bytes),
+                    None => p.volume.as_ref().map(Volume::used),
+                });
+        self.scan = Some(RunningScan {
+            root: root.clone(),
+            progress: progress.clone(),
+            started: Instant::now(),
+            expected: expected.unwrap_or(0),
+            cards: VecDeque::new(),
+            card_count: 0,
+            next_card: None,
+        });
+        let data_dir = self.data_dir.clone();
+        let place = root.clone();
+        let work = cx.background_spawn(async move {
+            let outcome = scan_and_load(&data_dir, &place, &progress);
+            (outcome, present_volume(&place))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (outcome, volume) = work.await;
+            this.update_in(cx, |this, window, cx| {
+                this.scan_ended(root, outcome, volume, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+        self.tick(cx);
+    }
+
+    /// Redraw the scanning screen until the scan is over.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let Some(progress) = self.scan.as_ref().map(|s| Arc::downgrade(&s.progress)) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(FRAME).await;
+                let goes_on = this.update(cx, |this, cx| {
+                    // Another scan has its own loop.
+                    let same = this
+                        .scan
+                        .as_ref()
+                        .is_some_and(|s| Arc::downgrade(&s.progress).ptr_eq(&progress));
+                    if same {
+                        this.collect_cards();
+                        if this.screen == Screen::Scanning {
+                            cx.notify();
+                        }
+                    }
+                    same
+                });
+                if !goes_on.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn collect_cards(&mut self) {
+        let Some(scan) = &mut self.scan else {
+            return;
+        };
+        if scan.expected == 0
+            && let Some(volume) = self
+                .places
+                .iter()
+                .find(|p| p.root == scan.root)
+                .and_then(|p| p.volume.as_ref())
+        {
+            scan.expected = volume.used();
+        }
+        // The largest since the last card says the most.
+        for finished in scan.progress.take_finished() {
+            if scan
+                .next_card
+                .as_ref()
+                .is_none_or(|c| c.bytes <= finished.bytes)
+            {
+                scan.next_card = Some(finished);
+            }
+        }
+        let due = scan
+            .cards
+            .back()
+            .is_none_or(|c| c.since.elapsed() >= CARD_EVERY);
+        if due && let Some(finished) = scan.next_card.take() {
+            let name = finished.path.rsplit('/').next().unwrap_or_default();
+            scan.cards.push_back(Card {
+                name: name.to_owned(),
+                number: scan.card_count,
+                since: Instant::now(),
+            });
+            scan.card_count += 1;
+            // One more than fits: it is on its way out.
+            if scan.cards.len() > CARDS + 1 {
+                scan.cards.pop_front();
+            }
+        }
+    }
+
+    pub fn stop_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue.clear();
+        if let Some(scan) = self.scan.take() {
+            scan.progress.cancel();
+        }
+        self.leave(window, cx);
+    }
+
+    fn scan_ended(
+        &mut self,
+        root: String,
+        outcome: Outcome,
+        volume: Option<Volume>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Stopped, and perhaps started again since: that one reports itself.
+        if matches!(outcome, Outcome::Cancelled) {
+            return;
+        }
+        self.scan = None;
+        let index = self.places.iter().position(|p| p.root == root);
+        match outcome {
+            Outcome::Done(overview, warning) => {
+                if let Some(index) = index {
+                    let place = &mut self.places[index];
+                    place.overview = Some(*overview);
+                    place.volume = volume.or(place.volume.take());
+                    place.live = true;
+                    place.loading = false;
+                    if index == self.current {
+                        self.browse.selection.clear();
+                        self.climb_to_existing();
+                    }
+                }
+                self.notice = warning.or(self.notice.take());
+            }
+            Outcome::Failed(reason) => {
+                let more = !self.queue.is_empty();
+                if self.screen == Screen::Scanning && !more {
+                    self.failed = Some((root, reason));
+                } else {
+                    let name = model::short_name(&root);
+                    self.notice = Some(format!("Không quét được {name}. {reason}"));
+                }
+            }
+            Outcome::Cancelled => {}
+        }
+        let more = self.next_in_queue(window, cx);
+        if self.screen == Screen::Scanning && self.failed.is_none() && !more {
+            self.leave(window, cx);
+        }
+        cx.notify();
+    }
+
+    // Browsing
+
+    pub fn folder(&self) -> Option<&Node> {
+        self.place()?
+            .overview
+            .as_ref()?
+            .tree
+            .find(&self.browse.path)
+    }
+
+    /// The open folder may be gone after a scan; its nearest parent is not.
+    fn climb_to_existing(&mut self) {
+        while self.folder().is_none() && self.browse.path.pop().is_some() {}
+    }
+
+    pub fn can_select(&self, row: usize) -> bool {
+        self.folder()
+            .and_then(|f| f.children.get(row))
+            .is_some_and(Node::has_exact_name)
+    }
+
+    pub fn open_folder(&mut self, path: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.browse.path = path;
+        self.climb_to_existing();
+        self.browse.selection.clear();
+        self.browse.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.go(Screen::Browse, window, cx);
+    }
+
+    pub fn open_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(node) = self.folder().and_then(|f| f.children.get(row)) else {
+            return;
+        };
+        if node.kind == NodeKind::Dir {
+            let mut path = self.browse.path.clone();
+            path.push(node.name.clone());
+            self.open_folder(path, window, cx);
+        }
+    }
+
+    pub fn folder_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut path = self.browse.path.clone();
+        let Some(left) = path.pop() else {
+            return;
+        };
+        self.open_folder(path, window, cx);
+        // Land on the folder just left, as Explorer does.
+        self.select_named(&left);
+    }
+
+    pub fn click_row(&mut self, row: usize, extend: bool, toggle: bool, cx: &mut Context<Self>) {
+        let mut selection = std::mem::take(&mut self.browse.selection);
+        if extend {
+            selection.extend_to(row, |r| self.can_select(r));
+        } else if !self.can_select(row) {
+            selection.clear();
+            selection.cursor = Some(row);
+        } else if toggle {
+            selection.toggle(row);
+        } else {
+            selection.only(row);
+        }
+        self.browse.selection = selection;
+        cx.notify();
+    }
+
+    pub fn move_cursor(&mut self, by: isize, extend: bool, cx: &mut Context<Self>) {
+        let count = self.folder().map_or(0, |f| f.children.len());
+        if let Some(row) = self.browse.selection.step(by, count) {
+            self.click_row(row, extend, false, cx);
+            self.browse
+                .scroll
+                .scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+    }
+
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        let count = self.folder().map_or(0, |f| f.children.len());
+        let mut selection = std::mem::take(&mut self.browse.selection);
+        selection.all(count, |r| self.can_select(r));
+        self.browse.selection = selection;
+        cx.notify();
+    }
+
+    /// Esc: the topmost thing goes first.
+    pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.notice.is_some() {
+            self.close_notice(window, cx);
+        } else if self.screen == Screen::Pick {
+            if !self.places.is_empty() {
+                self.leave(window, cx);
+            }
+        } else if self.screen == Screen::Browse {
+            self.clear_selection(window, cx);
+        }
+    }
+
+    pub fn close_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice = None;
+        // The button that did this is gone with it.
+        self.go(self.screen, window, cx);
+    }
+
+    pub fn clear_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browse.selection.clear();
+        self.go(Screen::Browse, window, cx);
+    }
+
+    /// Open the folder holding `path` (with `/`) and select it there.
+    pub fn show_in_browse(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut names: Vec<String> = path.split('/').map(str::to_owned).collect();
+        let Some(last) = names.pop().filter(|name| !name.is_empty()) else {
+            return self.open_folder(Vec::new(), window, cx);
+        };
+        self.open_folder(names, window, cx);
+        self.select_named(&last);
+    }
+
+    fn select_named(&mut self, name: &str) {
+        let row = self
+            .folder()
+            .and_then(|f| f.children.iter().position(|c| c.name == name));
+        if let Some(row) = row
+            && self.can_select(row)
+        {
+            self.browse.selection.only(row);
+            self.browse
+                .scroll
+                .scroll_to_item(row, ScrollStrategy::Center);
+        }
+    }
+
+    pub fn selected_nodes(&self) -> Vec<&Node> {
+        let children = self.folder().map_or(&[][..], |f| &f.children);
+        let rows = self.browse.selection.rows.iter();
+        rows.filter_map(|&row| children.get(row)).collect()
+    }
+
+    /// Full paths of the selected rows, or of the open folder when none is.
+    fn selected_paths(&self) -> Vec<PathBuf> {
+        let Some(place) = self.place() else {
+            return Vec::new();
+        };
+        let folder = model::full_path(&place.root, &self.browse.path);
+        let mut paths: Vec<PathBuf> = self
+            .selected_nodes()
+            .iter()
+            .map(|node| PathBuf::from(model::full_path(&folder, &[&node.name])))
+            .collect();
+        if paths.is_empty() {
+            paths.push(folder.into());
+        }
+        paths
+    }
+
+    pub fn copy_paths(&mut self, cx: &mut Context<Self>) {
+        let text: Vec<String> = self
+            .selected_paths()
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        cx.write_to_clipboard(ClipboardItem::new_string(text.join("\r\n")));
+    }
+
+    pub fn reveal_selected(&mut self, cx: &mut Context<Self>) {
+        self.reveal(self.selected_paths(), cx);
+    }
+
+    /// Show paths that share one parent folder in Explorer.
+    pub fn reveal(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let work = cx.background_spawn(async move {
+            // A thread of its own: COM's settings stay with a thread.
+            let shown = std::thread::spawn(move || {
+                let first = paths.first()?;
+                match first.parent() {
+                    Some(folder) => platform::reveal(folder, &paths).ok(),
+                    // A drive has no parent to select it in.
+                    None => platform::reveal(first, &[] as &[PathBuf]).ok(),
+                }
+            });
+            shown.join().ok().flatten()
+        });
+        cx.spawn(async move |this, cx| {
+            if work.await.is_some() {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                this.notice = Some(
+                    "Không mở được trong Explorer. Mục này có thể đã bị xoá hoặc dời chỗ, hãy quét lại."
+                        .into(),
+                );
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+impl Drop for DiskUsage {
+    fn drop(&mut self) {
+        if let Some(scan) = &self.scan {
+            scan.progress.cancel();
+        }
+    }
+}
+
+/// `None` when the drive or the folder is not there now.
+fn present_volume(root: &str) -> Option<Volume> {
+    let root = Path::new(root);
+    std::fs::metadata(root).ok()?;
+    platform::volume_of(root).ok()
+}
+
+fn scan_and_load(data_dir: &Path, root: &str, progress: &Progress) -> Outcome {
+    let (scan, warning) = match job::run(data_dir, Path::new(root), Trigger::Manual, true, progress)
+    {
+        Ok((scan, _)) => (scan, None),
+        Err(JobError::Scan(ScanError::Cancelled)) => return Outcome::Cancelled,
+        Err(JobError::Save(scan, e)) => {
+            let warning = format!("Đã quét xong nhưng không lưu được vào lịch sử: {e:#}");
+            (*scan, Some(warning))
+        }
+        Err(e) => return Outcome::Failed(e.to_string()),
+    };
+    let saved = Store::open(data_dir).and_then(|store| overview::load(&store, root));
+    let overview = match saved {
+        Ok(Some(overview)) if warning.is_none() => Overview {
+            tree: scan.tree,
+            ..overview
+        },
+        _ => unsaved(scan, progress),
+    };
+    Outcome::Done(Box::new(overview), warning)
+}
+
+/// A scan the history does not have can still be shown.
+fn unsaved(scan: Scan, progress: &Progress) -> Overview {
+    let unix = |t: SystemTime| {
+        t.duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    };
+    Overview {
+        latest: Snapshot {
+            id: 0,
+            root: scan.root.to_string_lossy().into_owned(),
+            started_at: unix(scan.started),
+            finished_at: unix(scan.finished),
+            total_bytes: scan.tree.size,
+            file_count: scan.tree.files,
+            error_count: progress.errors.load(Relaxed),
+            trigger: Trigger::Manual,
+        },
+        comparisons: [const { None }; 4],
+        tree: scan.tree,
+    }
+}
+
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}

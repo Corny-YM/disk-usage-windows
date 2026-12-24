@@ -59,6 +59,15 @@ impl Node {
         }
     }
 
+    /// The node reached by following `names` down from here.
+    pub fn find(&self, names: &[impl AsRef<str>]) -> Option<&Self> {
+        names.iter().try_fold(self, |node, name| {
+            node.children
+                .iter()
+                .find(|c| c.kind != NodeKind::Other && c.name == name.as_ref())
+        })
+    }
+
     /// False when the real name is not valid Unicode. `name` then does not lead
     /// back to the file, so the entry can be shown but not acted on.
     pub fn has_exact_name(&self) -> bool {
@@ -83,6 +92,16 @@ mod tests {
         assert_eq!((dir.size, dir.files), (155, 12));
         let names: Vec<_> = dir.children.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["big", "b", ""]);
+    }
+
+    #[test]
+    fn finds_by_name() {
+        let deep = Node::dir("b".into(), vec![Node::file("x".into(), 5)]);
+        let tree = Node::dir("a".into(), vec![deep, Node::other(1, 1)]);
+        assert_eq!(tree.find(&["b", "x"]).unwrap().size, 5);
+        assert_eq!(tree.find(&[] as &[&str]).unwrap().name, "a");
+        assert!(tree.find(&["b", "y"]).is_none());
+        assert!(tree.find(&[""]).is_none());
     }
 
     #[test]

@@ -20,6 +20,12 @@ description: Dựng hoặc sửa màn hình, thành phần, màu, phím tắt c�
 - Đổi màu theme qua `Theme::update`, không qua `Theme::global_mut`, vì cách sau không cập nhật các màu suy ra.
 - Macro `actions!` lấy từ `gpui_kit`.
 - Nền Mica có trong `WindowBackgroundAppearance::MicaBackdrop`, chỉ trên Windows 11. Thiết kế không cần tới nó.
+- Viền (`border`) được vẽ đè lên phần tử con. Cần vẽ đè lên viền thì đặt làm anh em, không đặt làm con.
+- Phím tắt chỉ tới được `on_action` nằm trên đường tiêu điểm. Phần tử đang giữ tiêu điểm biến mất thì phím tắt chết theo, nên đổi màn hay đóng thứ gì cũng phải đặt lại tiêu điểm (`DiskUsage::go`).
+- `.test_support()` đổi kiểu phần tử thành `ObservedElement<…>` khi bật feature test. Khai kiểu trả về bằng bí danh `ui::Press`.
+- `ElementSnapshot::focused()` chỉ dùng được với phần tử có `track_focus`. Nút dùng `tab_index` thì test hỏi qua `ui::HEARD`.
+- `svg().data(...)` chỉ tô một màu. Cần chuyển màu thì vẽ bằng `canvas` và `ui::outline`.
+- Chụp từng màn ở bản debug: `DISKUSAGE_DEV_SCREEN` (`browse:AppData/Local#0#2`, `changes:week`, `scan`, `add`) và `DISKUSAGE_DEV_THEME` (`light`, `dark`). Dữ liệu mẫu: `cargo run -p diskusage-core --example sample_history -- <thư mục dữ liệu> <nơi quét>`.
 
 Gặp thêm điều bất ngờ thì ghi vào danh sách này.
 

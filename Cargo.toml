@@ -22,5 +22,9 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
+# Debug info of the libraries made a 500 MB .pdb and every link take a minute.
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"

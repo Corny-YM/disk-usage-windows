@@ -24,6 +24,8 @@ pub enum Since {
 }
 
 impl Since {
+    pub const ALL: [Self; 4] = [Self::Previous, Self::Day, Self::Week, Self::Month];
+
     fn seconds(self) -> Option<i64> {
         match self {
             Self::Previous => None,
@@ -151,6 +153,7 @@ pub struct Point {
     /// Unix seconds.
     pub at: i64,
     pub bytes: u64,
+    pub snapshot_id: i64,
 }
 
 /// Points for the chart, oldest first, from the baseline up to the newest scan.
@@ -165,6 +168,7 @@ fn chart_by(snapshots: &[Snapshot], from: &Snapshot, day: impl Fn(i64) -> i64) -
         .map(|s| Point {
             at: s.started_at,
             bytes: s.total_bytes,
+            snapshot_id: s.id,
         })
         .collect();
     if points.len() > MAX_POINTS {

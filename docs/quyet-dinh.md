@@ -32,6 +32,10 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Khử hard link sau khi quét, theo thứ tự tên.** Khử ngay lúc quét song song thì phần dung lượng nhảy từ thư mục này sang thư mục khác giữa hai lần quét, và màn Thay đổi báo tăng giảm không có thật.
 
+**`gpui-fast*` ghim ở 0.1.22 trong `Cargo.lock` (24/12/2026, M3).** Feature `test-support` của gpui-kit 0.13.0 đòi `gpui-fast` có feature `windows-manifest-provided-by-host`, nhưng bản 0.1.23 trở lên đã bỏ nó nên không chọn được phiên bản. App không dùng `gpui-fast`; ghim chỉ để chạy được test giao diện. Đừng `cargo update` nhóm này; nâng gpui-kit thì thử bỏ ghim.
+
+**Bản dev không có thông tin gỡ lỗi của thư viện ngoài (24/12/2026, M3).** File `.pdb` trước đó nặng hơn 500 MB và mỗi lần liên kết mất hơn một phút. Mã của dự án vẫn gỡ lỗi được như thường.
+
 ## Còn mở
 
 | Câu hỏi | Chốt lúc nào |

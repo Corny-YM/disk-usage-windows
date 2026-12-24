@@ -9,10 +9,10 @@ use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use diskusage_core::history::{self, Change, Since};
 use diskusage_core::platform::{self, DriveKind};
-use diskusage_core::scan::{self, Progress};
+use diskusage_core::scan::{self, Progress, Scan};
 use diskusage_core::store::{Store, Trigger};
 use diskusage_core::tree::NodeKind;
-use diskusage_core::{format, paths};
+use diskusage_core::{format, job, paths};
 
 #[derive(Parser)]
 #[command(name = "diskusage-cli", version, about = "Xem dung lượng ổ đĩa")]
@@ -115,7 +115,14 @@ fn scan(path: &Path, top: usize, save: bool) -> Result<()> {
     let progress = Progress::default();
     let started = Instant::now();
     let result = std::thread::scope(|s| {
-        let running = s.spawn(|| scan::scan(path, &progress));
+        let running = s.spawn(|| -> Result<Scan> {
+            if save {
+                let data = paths::data_dir()?;
+                Ok(job::run(&data, path, Trigger::Cli, true, &progress)?.0)
+            } else {
+                Ok(scan::scan(path, &progress)?)
+            }
+        });
         let show = std::io::stderr().is_terminal();
         while !running.is_finished() {
             std::thread::sleep(Duration::from_millis(20));
@@ -155,7 +162,6 @@ fn scan(path: &Path, top: usize, save: bool) -> Result<()> {
         println!("{:>12}  {name}", format::bytes(node.size));
     }
     if save {
-        Store::open(&paths::data_dir()?)?.save(&result, Trigger::Cli)?;
         println!("Đã lưu vào lịch sử");
     }
     Ok(())
