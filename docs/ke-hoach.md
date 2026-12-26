@@ -94,7 +94,9 @@ Spec: `08-phat-hanh.md`
 - [x] Bộ cài Inno Setup theo từng người dùng, bản zip: `installer\build.ps1`
 - [x] Gỡ cài đặt xoá luôn lịch
 - [x] CI đóng gói, cài, cài đè rồi gỡ thử (26/12/2026)
-- [ ] (người dùng) Bấm phát hành bản 0.1.0 ở Actions > Release
+- [x] Phát hành bản 0.1.0 (26/12/2026)
+- [x] Bộ cài nhận ra bản cũ, cho gỡ rồi cài tiếp
+- [ ] (người dùng) Bấm phát hành bản 0.2.0 ở Actions > Release
 - [x] README cho người dùng cuối
 
 **Xong khi:** (người dùng) cài, dùng và gỡ sạch trên một máy hoặc máy ảo Windows chưa từng có Rust.

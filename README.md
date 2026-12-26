@@ -42,8 +42,8 @@ So dòng `Hash` với nội dung file `.sha256` cùng tên trên trang Releases,
 
 App không tự kiểm tra bản mới, vì app không kết nối mạng. Khi có bản mới:
 
-- **Đã cài bằng bộ cài:** đóng app, [tải bộ cài mới](https://github.com/Corny-YM/disk-usage-windows/releases/latest/download/DiskUsage-setup.exe) rồi cài đè. Lịch sử quét và cài đặt được giữ nguyên.
-- **Dùng bản zip:** đóng app, giải nén bản mới đè lên thư mục cũ.
+- **Đã cài bằng bộ cài:** đóng app, [tải bộ cài mới](https://github.com/Corny-YM/disk-usage-windows/releases/latest/download/DiskUsage-setup.exe) rồi mở. Bộ cài thấy bản cũ và hỏi bạn muốn gỡ nó rồi cài tiếp, hay cài đè. Cứ để nguyên lựa chọn có sẵn. Cách nào cũng giữ lịch sử quét, cài đặt và lịch tự quét.
+- **Dùng bản zip:** đóng app, giải nén bản mới đè lên thư mục cũ. Bộ cài không nhận ra bản zip.
 
 Có tài khoản GitHub thì bấm **Watch > Custom > Releases** ở đầu trang repo để được báo khi có bản mới.
 

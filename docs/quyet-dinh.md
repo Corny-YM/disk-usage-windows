@@ -56,6 +56,8 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Phát hành thẳng bằng nút trong Actions hoặc bằng tag (26/12/2026, người dùng yêu cầu).** Trước đây chỉ tạo bản nháp. File tải về không mang số phiên bản để link tải không bao giờ phải sửa.
 
+**Bộ cài hỏi gỡ bản cũ rồi mới cài (27/12/2026, người dùng yêu cầu).** Chọn sẵn cách gỡ trước. Lịch tự quét bị bộ gỡ xoá nên app đăng ký lại ngay sau khi cài.
+
 **CRT tĩnh đặt trong `.cargo/config.toml` (24/12/2026, M5).** Áp dụng cho mọi bản build, để bản dev và bản phát hành không khác nhau.
 
 ## Còn mở

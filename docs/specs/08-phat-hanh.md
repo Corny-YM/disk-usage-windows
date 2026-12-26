@@ -27,7 +27,16 @@ Gỡ cài đặt:
 
 Bộ gỡ chạy `DiskUsage.exe --uninstall` (thêm `--forget` khi người dùng chọn xoá dữ liệu) trước khi xoá file. App tự gỡ vì chỉ app biết mình đã tạo gì: chỉ xoá tác vụ trỏ tới đúng file `.exe` này, và chỉ xoá những file mang tên app đã ghi. File khác trong thư mục dữ liệu được giữ nguyên.
 
-Cài đè lên bản cũ phải giữ lịch sử và cài đặt.
+### Máy đã có app
+
+Bộ cài nhận ra bản cũ qua khoá `Uninstall\{AppId}_is1` trong `HKCU`, rồi hỏi ở màn đầu tiên:
+
+- **Gỡ bản cũ rồi cài bản mới** (chọn sẵn). Chỉ gỡ sau khi người dùng bấm Cài đặt. Bộ gỡ cũ chạy im lặng nên giữ dữ liệu; cài xong thì chạy `DiskUsage.exe --restore-schedule` để đăng ký lại lịch theo `settings.json`. Gỡ không được thì dừng, báo lý do và cho thử lại.
+- **Cài đè.**
+
+Cả hai cách phải giữ lịch sử, cài đặt và lịch tự quét. Bản đang có mới hơn thì hỏi lại trước, mặc định là không cài.
+
+Cài im lặng thì cài đè, thêm `/REPLACE=1` thì gỡ trước. Cài im lặng không bao giờ hạ phiên bản. `installer/test.ps1` thử tất cả những điều này trên GitHub, nâng cấp từ bản đã phát hành gần nhất.
 
 ## File .exe
 
@@ -49,7 +58,7 @@ Trên trang Releases hai gói tên là `DiskUsage-setup.exe` và `DiskUsage-x64.
 ## Kiểm tra trước khi phát hành
 
 - [ ] Cài trên Windows 10 và 11 sạch
-- [ ] Nâng cấp từ bản trước, lịch sử còn nguyên
+- [x] Nâng cấp từ bản trước, lịch sử còn nguyên (0.1.0 lên 0.2.0, 27/12/2026, máy của GitHub)
 - [x] Gỡ cài đặt, tác vụ biến mất khỏi Task Scheduler (24/12/2026, Windows 11 23H2)
 - [ ] Defender không báo
 - [x] Bản zip chạy từ thư mục có dấu cách và chữ tiếng Việt (24/12/2026)
