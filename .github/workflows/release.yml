@@ -1,17 +1,23 @@
-# Gắn tag v*, ví dụ v0.1.0, thì phát hành luôn cho mọi người tải.
-# Chạy tay ở tab Actions thì chỉ đóng gói thử, không phát hành.
+# Phát hành: ở tab Actions bấm Run workflow và tích ô phát hành, hoặc gắn tag v*.
+# Không tích ô thì chỉ đóng gói thử.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Phát hành cho mọi người tải
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish == true }}
   INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
   INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
 
@@ -34,6 +40,16 @@ jobs:
             throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml says $version"
           }
           "VERSION=$version" >> $env:GITHUB_ENV
+      - name: The version must be new
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $released = gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot list the releases' }
+          if ($released -contains "v$env:VERSION") {
+            throw "v$env:VERSION is out already. Raise the version in Cargo.toml first."
+          }
       - name: Take the release notes out of CHANGELOG.md
         run: |
           $text = (Get-Content CHANGELOG.md -Raw -Encoding utf8) -replace "`r", ''
@@ -92,10 +108,10 @@ jobs:
           path: public/
           if-no-files-found: error
       - name: Publish the release
-        if: github.ref_type == 'tag'
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem public -File).FullName
-          gh release create $env:GITHUB_REF_NAME $files --verify-tag --latest --title "Disk Usage $env:VERSION" --notes-file notes.md
+          gh release create "v$env:VERSION" $files --target $env:GITHUB_SHA --latest --title "Disk Usage $env:VERSION" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
