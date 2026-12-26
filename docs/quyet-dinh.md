@@ -54,6 +54,8 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Ngày thay đổi tính theo file (25/12/2026).** Lấy lúc ghi hoặc tạo muộn nhất của các file bên trong, đọc ngay trong lúc quét. Ngày của chính thư mục trong Explorer chỉ đổi khi thêm bớt mục ngay cấp đó nên không nói lên nhiều. Không lưu vào lịch sử, vì màn Dọn dẹp luôn cần quét mới.
 
+**Phát hành thẳng bằng nút trong Actions hoặc bằng tag (26/12/2026, người dùng yêu cầu).** Trước đây chỉ tạo bản nháp. File tải về không mang số phiên bản để link tải không bao giờ phải sửa.
+
 **CRT tĩnh đặt trong `.cargo/config.toml` (24/12/2026, M5).** Áp dụng cho mọi bản build, để bản dev và bản phát hành không khác nhau.
 
 ## Còn mở

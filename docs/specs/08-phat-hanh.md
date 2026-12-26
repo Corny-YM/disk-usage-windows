@@ -42,7 +42,9 @@ Bản đầu chưa ký, nên SmartScreen sẽ cảnh báo. README phải nói tr
 
 ## CI
 
-`.github/workflows/ci.yml` có sẵn: fmt, clippy, test và build release trên `windows-latest`. `release.yml` chạy khi gắn tag `v*`: kiểm tra tag khớp phiên bản trong `Cargo.toml`, chạy test, đóng gói rồi tạo bản phát hành **nháp**. Người dùng xem lại và tự bấm Publish.
+`.github/workflows/ci.yml` có sẵn: fmt, clippy, test và build release trên `windows-latest`. `release.yml` phát hành khi chạy tay có tích ô phát hành, hoặc khi gắn tag `v*` khớp phiên bản trong `Cargo.toml`: chạy test, đóng gói, cài thử hai lần rồi gỡ, và phát hành luôn. Ghi chú lấy từ mục cùng số trong `CHANGELOG.md`, thiếu thì dừng. Phiên bản đã phát hành rồi thì dừng. Chạy tay mà không tích ô thì làm mọi bước trừ phát hành.
+
+Trên trang Releases hai gói tên là `DiskUsage-setup.exe` và `DiskUsage-x64.zip`, không có số phiên bản. Nhờ vậy link `releases/latest/download/…` trong README luôn trỏ tới bản mới nhất. Không đổi hai tên này.
 
 ## Kiểm tra trước khi phát hành
 

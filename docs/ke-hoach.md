@@ -2,7 +2,7 @@
 
 Làm lần lượt từng mốc. Mốc sau chỉ bắt đầu khi mốc trước đạt mọi mục "Xong khi". Đánh dấu `[x]` ngay khi một việc xong và đã kiểm tra.
 
-**Đang ở:** M5, chờ chạy trên GitHub và chờ người dùng thử bộ cài
+**Đang ở:** M5, chờ người dùng thử bộ cài
 
 Mục có chữ **(người dùng)** cần người dùng tự thử trên máy. Claude chuẩn bị, hướng dẫn từng bước rồi chờ kết quả, không tự đánh dấu.
 
@@ -93,7 +93,8 @@ Spec: `08-phat-hanh.md`
 - [x] Icon và thông tin phiên bản trong file `.exe`
 - [x] Bộ cài Inno Setup theo từng người dùng, bản zip: `installer\build.ps1`
 - [x] Gỡ cài đặt xoá luôn lịch
-- [ ] CI tạo bản phát hành khi gắn tag. Đã viết `release.yml`, chưa chạy lần nào vì chưa gắn tag
+- [x] CI đóng gói, cài, cài đè rồi gỡ thử (26/12/2026)
+- [ ] (người dùng) Bấm phát hành bản 0.1.0 ở Actions > Release
 - [x] README cho người dùng cuối
 
 **Xong khi:** (người dùng) cài, dùng và gỡ sạch trên một máy hoặc máy ảo Windows chưa từng có Rust.
