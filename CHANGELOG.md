@@ -1,0 +1,15 @@
+# Các phiên bản
+
+Mới nhất ở trên. Khi phát hành, mục có số trùng với tag được đưa lên trang Releases.
+
+## 0.1.0
+
+Bản đầu tiên.
+
+- **Ổ đĩa, Duyệt:** xem còn trống bao nhiêu và thư mục nào chiếm nhiều chỗ nhất, đi từng cấp thư mục.
+- **Thay đổi:** so sánh các lần quét để thấy thư mục nào phình ra.
+- **Dọn dẹp:** gợi ý thứ dọn được theo mức an toàn, kèm ngày thay đổi gần nhất. Bấm đường dẫn để mở thư mục.
+- **Thùng rác:** app chỉ chuyển vào Thùng rác. Có nút dọn sạch Thùng rác, luôn hỏi lại trước khi xoá.
+- **Lịch tự quét:** quét theo giờ đã đặt, kể cả khi app đang đóng.
+
+App chưa có chữ ký số nên Windows có thể cảnh báo khi mở lần đầu.

@@ -1,9 +1,11 @@
-# Tạo bản phát hành nháp khi gắn tag v*, ví dụ v0.1.0. Xem lại rồi tự bấm Publish.
+# Gắn tag v*, ví dụ v0.1.0, thì phát hành luôn cho mọi người tải.
+# Chạy tay ở tab Actions thì chỉ đóng gói thử, không phát hành.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -28,9 +30,20 @@ jobs:
         run: |
           $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
           $version = ($metadata.packages | Where-Object name -eq 'diskusage-app').version
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml says $version"
           }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Take the release notes out of CHANGELOG.md
+        run: |
+          $text = (Get-Content CHANGELOG.md -Raw -Encoding utf8) -replace "`r", ''
+          $pattern = '(?ms)^## ' + [regex]::Escape($env:VERSION) + '\n(.*?)(?=^## |\z)'
+          $match = [regex]::Match($text, $pattern)
+          if (-not $match.Success) { throw "CHANGELOG.md says nothing about $env:VERSION" }
+          $notes = $match.Groups[1].Value.Trim()
+          $notes += "`n`n**Tải về:** ``DiskUsage-setup.exe`` để cài, hoặc ``DiskUsage-x64.zip`` để chạy ngay không cần cài. Đã có bản cũ thì cứ cài đè, lịch sử và cài đặt được giữ nguyên."
+          Set-Content notes.md $notes -Encoding utf8NoBOM
+          $notes
       - run: cargo test --workspace --locked
       - name: Install Inno Setup
         run: |
@@ -44,10 +57,45 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Inno Setup ended with $($process.ExitCode)" }
           "ISCC=$folder\ISCC.exe" >> $env:GITHUB_ENV
       - run: ./installer/build.ps1 -Iscc $env:ISCC
-      - name: Draft the release
+      # Without a version in the name, so that links to the latest one keep working.
+      - name: Give the files their public names
+        run: |
+          New-Item -ItemType Directory public | Out-Null
+          $names = @{
+            "DiskUsage-$env:VERSION-setup.exe" = 'DiskUsage-setup.exe'
+            "DiskUsage-$env:VERSION-x64.zip"   = 'DiskUsage-x64.zip'
+          }
+          foreach ($entry in $names.GetEnumerator()) {
+            $file = Join-Path public $entry.Value
+            Copy-Item (Join-Path dist $entry.Key) $file
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            [IO.File]::WriteAllText((Join-Path $PWD "$file.sha256"), "$hash  $($entry.Value)`n")
+          }
+      - name: Install it, install over it and remove it again
+        timeout-minutes: 5
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\DiskUsage'
+          function Invoke-Silently([string]$Program) {
+            $process = Start-Process $Program -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$Program ended with $($process.ExitCode)" }
+          }
+          foreach ($round in 1, 2) {
+            Invoke-Silently (Resolve-Path public/DiskUsage-setup.exe).Path
+            $version = (Get-Item (Join-Path $app 'DiskUsage.exe')).VersionInfo.ProductVersion
+            if ($version -ne $env:VERSION) { throw "Installed $version" }
+          }
+          Invoke-Silently (Join-Path $app 'unins000.exe')
+          if (Test-Path (Join-Path $app 'DiskUsage.exe')) { throw 'Still there after uninstalling' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DiskUsage-packages
+          path: public/
+          if-no-files-found: error
+      - name: Publish the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = Get-ChildItem dist -File | Where-Object Name -match '^DiskUsage-.*\.(exe|zip|sha256)$'
-          gh release create $env:GITHUB_REF_NAME $files.FullName --draft --verify-tag --title "Disk Usage $env:GITHUB_REF_NAME" --generate-notes
+          $files = (Get-ChildItem public -File).FullName
+          gh release create $env:GITHUB_REF_NAME $files --verify-tag --latest --title "Disk Usage $env:VERSION" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
