@@ -47,6 +47,8 @@ const DATA_DIR: &str = "--data-dir";
 /// [`FORGET`] when the history and the settings are to go too.
 const UNINSTALL: &str = "--uninstall";
 const FORGET: &str = "--forget";
+/// And after it has replaced an older version, which took the schedule along.
+const RESTORE_SCHEDULE: &str = "--restore-schedule";
 
 fn main() {
     let mut arguments = std::env::args_os().skip(1);
@@ -54,6 +56,9 @@ fn main() {
     if first.as_ref().is_some_and(|a| a == UNINSTALL) {
         let forget = arguments.next().is_some_and(|a| a == FORGET);
         std::process::exit(if clean_up(forget) { 0 } else { 1 });
+    }
+    if first.as_ref().is_some_and(|a| a == RESTORE_SCHEDULE) {
+        std::process::exit(if restore_schedule() { 0 } else { 1 });
     }
     // Until the end of the program. Without it the installer only finds out
     // later that the file is in use.
@@ -134,6 +139,21 @@ fn clean_up(forget: bool) -> bool {
     let unscheduled = scheduler(&data_dir).is_some_and(|s| s.remove().is_ok());
     let forgotten = !forget || !data_dir.exists() || uninstall::forget(&data_dir).is_ok();
     unscheduled && forgotten
+}
+
+/// Whether Windows now runs the scans that the settings ask for.
+fn restore_schedule() -> bool {
+    let Ok(data_dir) = paths::data_dir() else {
+        return false;
+    };
+    // Without settings there never was a schedule.
+    if !data_dir.exists() {
+        return true;
+    }
+    let Ok(loaded) = diskusage_core::settings::load(&data_dir) else {
+        return false;
+    };
+    scheduler(&data_dir).is_some_and(|s| s.apply(&loaded.settings.schedule).is_ok())
 }
 
 fn registrar(data_dir: &Path) -> Option<app::Registrar> {
