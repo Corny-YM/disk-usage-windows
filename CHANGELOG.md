@@ -2,6 +2,11 @@
 
 Mới nhất ở trên. Khi phát hành, mục có số trùng với tag được đưa lên trang Releases.
 
+## 0.2.0
+
+- **Cài bản mới dễ hơn:** máy đã có Disk Usage thì bộ cài hỏi bạn muốn gỡ bản cũ rồi cài tiếp, hay cài đè. Cách nào cũng giữ lịch sử quét, cài đặt và lịch tự quét.
+- Bộ cài cảnh báo khi bạn sắp cài bản cũ hơn bản đang có.
+
 ## 0.1.0
 
 Bản đầu tiên.
