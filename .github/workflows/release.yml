@@ -57,7 +57,7 @@ jobs:
           $match = [regex]::Match($text, $pattern)
           if (-not $match.Success) { throw "CHANGELOG.md says nothing about $env:VERSION" }
           $notes = $match.Groups[1].Value.Trim()
-          $notes += "`n`n**Tải về:** ``DiskUsage-setup.exe`` để cài, hoặc ``DiskUsage-x64.zip`` để chạy ngay không cần cài. Đã có bản cũ thì cứ cài đè, lịch sử và cài đặt được giữ nguyên."
+          $notes += "`n`n**Tải về:** ``DiskUsage-setup.exe`` để cài, hoặc ``DiskUsage-x64.zip`` để chạy ngay không cần cài. Đã có bản cũ thì cứ mở bộ cài, nó sẽ hỏi cách thay bản cũ. Lịch sử và cài đặt được giữ nguyên."
           Set-Content notes.md $notes -Encoding utf8NoBOM
           $notes
       - run: cargo test --workspace --locked
