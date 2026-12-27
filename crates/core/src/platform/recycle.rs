@@ -1,4 +1,4 @@
-//! The Recycle Bin. The only way this app parts with anything of the user's.
+//! The Recycle Bin, where things go unless the user asks for more.
 
 use std::ffi::c_void;
 use std::io;
@@ -126,7 +126,7 @@ pub fn bin_contents() -> Option<BinContents> {
 
 /// Delete everything in the user's Recycle Bins, on all drives, for good.
 ///
-/// The only thing in this app that cannot be undone. Only for the button that
+/// This cannot be undone. Only for the button that
 /// says so, after the user has confirmed. Windows itself does the deleting; no
 /// path is involved. Slow, and uses COM: not for the UI thread.
 pub fn empty_recycle_bin() -> io::Result<()> {

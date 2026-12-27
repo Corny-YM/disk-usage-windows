@@ -1,5 +1,6 @@
 //! What can be cleaned up, and moving it to the Recycle Bin.
 
+mod erase;
 pub mod protection;
 pub mod rules;
 
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, SystemTime};
 
+pub use erase::erase;
 pub use protection::{Protection, Refusal, Shield, Survey, Why};
 pub use rules::{Advice, Kept, Level, Suggestion, advise};
 
@@ -33,11 +35,11 @@ pub struct Item {
     pub piecemeal: bool,
 }
 
-/// What came of an item that went to the Recycle Bin.
+/// What came of an item that went to the Recycle Bin, or was deleted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Moved {
     pub size: u64,
-    /// What stayed behind. Always zero for an item that goes as a whole.
+    /// What stayed behind. Always zero for what goes to the bin as a whole.
     pub left: u64,
     pub left_files: u64,
 }
@@ -103,6 +105,13 @@ pub fn check(
     before: u64,
     now: SystemTime,
 ) -> Result<PathBuf, RecycleError> {
+    let path = look(guard, item, now)?;
+    fits(&bin_for(&path)?, item.size, before)?;
+    Ok(path)
+}
+
+/// Whether the item may go at all, wherever to. Returns its real path.
+fn look(guard: &Protection, item: &Item, now: SystemTime) -> Result<PathBuf, RecycleError> {
     let path = guard.check(&item.path).map_err(|refusal| match refusal {
         Refusal::Gone => RecycleError::Gone,
         Refusal::Protected(shield) => RecycleError::Protected(shield),
@@ -117,7 +126,6 @@ pub fn check(
             return Err(RecycleError::Fresh);
         }
     }
-    fits(&bin_for(&path)?, item.size, before)?;
     Ok(path)
 }
 
@@ -151,8 +159,8 @@ fn fits(bin: &RecycleBin, size: u64, before: u64) -> Result<(), RecycleError> {
     Ok(())
 }
 
-/// Move one item to the Recycle Bin, or leave it untouched and say why. There
-/// is no other way out of this app for a user's file.
+/// Move one item to the Recycle Bin, or leave it untouched and say why.
+/// What does not fit can only be [`erase`]d, which the user has to ask for.
 ///
 /// `done` counts the bytes moved so far, for those who watch.
 ///
@@ -182,17 +190,26 @@ fn recycle_files(
     folder: &Path,
     done: &AtomicU64,
 ) -> Result<Moved, RecycleError> {
-    let files = files_in(folder)
-        .map_err(|e| RecycleError::Other(format!("Không đọc được thư mục này: {e}")))?;
+    let files = files_in(folder).map_err(unreadable)?;
     // The cache may have grown since the scan.
     let total = files.iter().map(|(_, size)| size).sum();
     fits(&bin_for(folder)?, total, 0)?;
+    each_file(guard, files, done, platform::recycle)
+}
+
+/// Let every one of `files` `go`, except the protected ones.
+fn each_file(
+    guard: &Protection,
+    files: Vec<(PathBuf, u64)>,
+    done: &AtomicU64,
+    go: fn(&Path) -> Result<(), RecycleFailure>,
+) -> Result<Moved, RecycleError> {
     let mut moved = Moved::default();
     let mut first_failure = None;
     for (file, size) in files {
         // Each one on its own: a lot can happen while the others are moved.
         let result = match guard.check(&file) {
-            Ok(real) => platform::recycle(&real),
+            Ok(real) => go(&real),
             Err(Refusal::Gone) => Err(RecycleFailure::Gone),
             Err(Refusal::Protected(shield)) => {
                 moved.left += size;
@@ -221,6 +238,10 @@ fn recycle_files(
         Some(e) if moved.size == 0 => Err(e),
         _ => Ok(moved),
     }
+}
+
+fn unreadable(e: io::Error) -> RecycleError {
+    RecycleError::Other(format!("Không đọc được thư mục này: {e}"))
 }
 
 /// All files below `folder` with the bytes they take. Does not follow links.

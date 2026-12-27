@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use diskusage_core::cleanup::{
     self, Advice, Item, Kept, Level, Moved, Protection, RecycleError, Suggestion,
@@ -81,6 +81,8 @@ pub enum Stage {
     Checking,
     /// Waiting for a yes.
     Ready,
+    /// Waiting for a yes to deleting all `wanted` for good.
+    AskErase,
     /// This many are done with.
     Moving(usize),
     Done,
@@ -97,11 +99,15 @@ pub struct Dialog {
     pub kept: Vec<(usize, RecycleError)>,
     /// Which of `wanted` went only in part.
     pub partly: Vec<(usize, Moved)>,
+    /// Deleted for good instead of moved to the bin.
+    pub erase: bool,
     /// Bytes moved of the one being worked on, or bytes gone from the bin.
     pub done: Arc<AtomicU64>,
     /// When the current stage began.
     pub since: Instant,
     pub pace: Pace,
+    /// How long the moving took.
+    pub took: Duration,
     /// Holds the focus while there is no button to.
     pub panel: FocusHandle,
     /// The harmless button.
@@ -174,6 +180,28 @@ impl Dialog {
         in_use
             .filter_map(|(i, _)| self.wanted.get(*i))
             .filter(|w| !w.item.piecemeal)
+    }
+
+    /// What the Recycle Bin has no room for. Not what a command of its own
+    /// cleans better.
+    pub fn erasable(&self) -> Vec<&Wanted> {
+        let kept = self.kept.iter();
+        let no_room =
+            kept.filter(|(_, e)| matches!(e, RecycleError::TooLarge | RecycleError::BinFull));
+        no_room
+            .filter_map(|(i, _)| self.wanted.get(*i))
+            .filter(|w| w.command.is_none())
+            .collect()
+    }
+
+    /// While some others can still be moved, those come first.
+    pub fn offers_erasing(&self) -> bool {
+        let ended = match self.stage {
+            Stage::Ready => self.moving().next().is_none(),
+            Stage::Done => true,
+            _ => false,
+        };
+        ended && !self.erasable().is_empty()
     }
 
     pub fn can_retry(&self) -> bool {
@@ -477,6 +505,8 @@ impl DiskUsage {
             done: Arc::default(),
             since: Instant::now(),
             pace: Pace::default(),
+            erase: false,
+            took: Duration::ZERO,
             panel: cx.focus_handle(),
             first: cx.focus_handle().tab_stop(true),
             number: self.dialogs,
@@ -499,6 +529,33 @@ impl DiskUsage {
         };
         if dialog.stage == Stage::Ready {
             let wanted = dialog.moving().cloned().collect();
+            self.start_moving(wanted, window, cx);
+        }
+    }
+
+    /// Ask once more, about deleting what the bin has no room for.
+    pub fn ask_to_erase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dialog) = self.dialog.as_mut().filter(|d| d.offers_erasing()) else {
+            return;
+        };
+        dialog.wanted = dialog.erasable().into_iter().cloned().collect();
+        dialog.kept.clear();
+        dialog.partly.clear();
+        dialog.stage = Stage::AskErase;
+        // The harmless button, so that a second Enter does nothing bad.
+        let first = dialog.first.clone();
+        window.focus(&first, cx);
+        cx.notify();
+    }
+
+    /// The red button of that question. The only way to `cleanup::erase`.
+    pub fn confirm_erase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dialog) = &mut self.dialog else {
+            return;
+        };
+        if dialog.stage == Stage::AskErase {
+            dialog.erase = true;
+            let wanted = dialog.wanted.clone();
             self.start_moving(wanted, window, cx);
         }
     }
@@ -526,6 +583,11 @@ impl DiskUsage {
         window.focus(&dialog.panel, cx);
         cx.notify();
         let (number, root) = (dialog.number, dialog.root.clone());
+        let act = if dialog.erase {
+            cleanup::erase
+        } else {
+            cleanup::recycle
+        };
         self.keep_time(cx);
         let data_dir = self.data_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -542,9 +604,8 @@ impl DiskUsage {
                 .ok();
                 let work = cx.background_spawn(async move {
                     // A thread of its own: COM's settings stay with a thread.
-                    let mover = std::thread::spawn(move || {
-                        cleanup::recycle(&guard, &item, SystemTime::now(), &done)
-                    });
+                    let mover =
+                        std::thread::spawn(move || act(&guard, &item, SystemTime::now(), &done));
                     let crashed = |_| Err(RecycleError::Other("Lỗi bên trong app".into()));
                     mover.join().unwrap_or_else(crashed)
                 });
@@ -552,7 +613,8 @@ impl DiskUsage {
                 this.update(cx, |this, cx| {
                     if let Ok(moved) = &result {
                         // The folder of a cache stays, even when it is empty.
-                        let stays = wanted.item.piecemeal.then_some(*moved);
+                        let stays = wanted.item.piecemeal || moved.left_files > 0;
+                        let stays = stays.then_some(*moved);
                         this.take_out(&root, &wanted.names, stays);
                     }
                     if let Some(dialog) = this.dialog_numbered(number) {
@@ -576,6 +638,7 @@ impl DiskUsage {
                     place.set_volume(volume);
                 }
                 if let Some(dialog) = this.dialog_numbered(number) {
+                    dialog.took = dialog.since.elapsed();
                     dialog.stage = Stage::Done;
                     let first = dialog.first.clone();
                     window.focus(&first, cx);
@@ -625,7 +688,7 @@ impl DiskUsage {
         .detach();
     }
 
-    /// Something is in the Recycle Bin now: take it off every screen. `stays`
+    /// Something is in the Recycle Bin or deleted now: take it off every screen. `stays`
     /// for a folder that is still there, with less in it.
     fn take_out(&mut self, root: &str, names: &[String], stays: Option<Moved>) {
         let current = self.place().is_some_and(|p| p.root == root);

@@ -1,4 +1,4 @@
-//! Emptying the Recycle Bin, the one thing in this app that cannot be undone.
+//! Emptying the Recycle Bin, which cannot be undone.
 //! Only ever after the user has seen what is in it and said yes.
 
 use std::io;

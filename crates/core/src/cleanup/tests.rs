@@ -287,3 +287,95 @@ fn temp_things_must_be_a_day_old_down_to_the_last_file() {
     let before = now - Duration::from_secs(100 * 60 * 60);
     assert_eq!(check(&guard, &wanted, 0, before), Err(RecycleError::Fresh));
 }
+
+fn erase_now(guard: &Protection, item: &Item) -> Result<Moved, RecycleError> {
+    erase(guard, item, SystemTime::now(), &AtomicU64::new(0))
+}
+
+#[test]
+fn erasing_leaves_nothing_behind() {
+    let home = Home::new();
+    let deep = home.file(r"đồ cũ\sâu\hơn\một.bin");
+    let read_only = home.file(r"đồ cũ\chỉ đọc.bin");
+    let mut permissions = fs::metadata(&read_only).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&read_only, permissions).unwrap();
+    let next_to_it = home.file("bên cạnh.bin");
+    let folder = deep.ancestors().nth(3).unwrap();
+    let guard = home.guard();
+    let moved = erase_now(&guard, &item(folder)).unwrap();
+    assert_eq!((moved.left, moved.left_files), (0, 0));
+    assert!(moved.size > 0 && !folder.exists());
+    // Not under another name either, and not in the bin.
+    let names = fs::read_dir(&home.top).unwrap();
+    let names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
+    assert!(!names.iter().any(|n| n.to_string_lossy().starts_with('.')));
+    assert!(binned(&home).is_empty());
+
+    assert!(erase_now(&guard, &item(&next_to_it)).is_ok());
+    assert!(!next_to_it.exists());
+}
+
+#[test]
+fn erasing_a_folder_in_use_takes_nothing() {
+    let home = Home::new();
+    let open = home.file(r"cache\sâu\open.bin");
+    let other = home.file(r"cache\other.bin");
+    let folder = other.parent().unwrap();
+    let guard = home.guard();
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&open)
+        .unwrap();
+    let result = erase_now(&guard, &item(folder));
+    assert!(matches!(result, Err(RecycleError::InUse(_))), "{result:?}");
+    assert!(open.exists() && other.exists());
+
+    // File by file, the others go.
+    let mut pieces = item(folder);
+    pieces.piecemeal = true;
+    assert_eq!(erase_now(&guard, &pieces).unwrap().left_files, 1);
+    assert!(open.exists() && !other.exists());
+    drop(held);
+    assert!(erase_now(&guard, &item(folder)).is_ok());
+    assert!(!folder.exists());
+}
+
+#[test]
+fn erasing_respects_protection() {
+    let home = Home::new();
+    let secret = home.file(r"Users\minh\.ssh\id_ed25519");
+    let cookies = home.file(r"app\EBWebView\Cookies");
+    let fresh = home.file(r"Users\minh\AppData\Local\Temp\new.bin");
+    let guard = home.guard();
+    let app = cookies.ancestors().nth(2).unwrap();
+    for path in [&secret, app, &home.folders.profile, &home.top] {
+        let result = erase_now(&guard, &item(path));
+        assert!(
+            matches!(result, Err(RecycleError::Protected(_))),
+            "{path:?}"
+        );
+    }
+    let mut temp = item(&fresh);
+    temp.temp = true;
+    assert_eq!(erase_now(&guard, &temp), Err(RecycleError::Fresh));
+    assert!(secret.exists() && cookies.exists() && fresh.exists());
+}
+
+#[test]
+fn erasing_does_not_follow_links() {
+    let home = Home::new();
+    let precious = home.file(r"nơi khác\ảnh.jpg");
+    let folder = home.file(r"rác\x.bin");
+    let folder = folder.parent().unwrap();
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(folder.join("link"))
+        .arg(precious.parent().unwrap())
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    assert!(erase_now(&home.guard(), &item(folder)).is_ok());
+    assert!(!folder.exists() && precious.exists());
+}

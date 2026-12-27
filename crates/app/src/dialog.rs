@@ -27,6 +27,7 @@ pub fn render(
     let (heading, body, buttons) = match &dialog.stage {
         Stage::Checking | Stage::Ready => confirmation(dialog, p, cx),
         Stage::Moving(done) => moving(dialog, *done, p),
+        Stage::AskErase => ask_erase(dialog, p, cx),
         Stage::Done => result(dialog, p, cx),
         Stage::Emptying(state) => emptying::parts(state, dialog, p, cx),
     };
@@ -101,7 +102,9 @@ fn confirmation(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Pa
         let mut body = vec![paragraph("Không có gì bị thay đổi.".into(), p)];
         body.extend(kept(dialog, &drive, false, p, cx));
         let heading = "Không chuyển được mục nào".to_owned();
-        return (heading, body, vec![cancel("Đóng", cx)]);
+        let mut buttons = vec![cancel("Đóng", cx)];
+        buttons.extend(erase_button(dialog, p, cx));
+        return (heading, body, buttons);
     }
 
     let mut body = vec![paragraph(
@@ -170,6 +173,67 @@ fn confirmation(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Pa
     )
 }
 
+/// To the question, not to the deed.
+fn erase_button(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Option<AnyElement> {
+    let size = sum(&dialog.erasable());
+    dialog.offers_erasing().then(|| {
+        let label = format!("Xoá hẳn {}…", format::bytes(size));
+        ui::button("ask-erase", label, Look::Soft, p)
+            .flex_1()
+            .h(px(46.))
+            .on_click(cx.listener(|this, _, w, cx| this.ask_to_erase(w, cx)))
+            .into_any_element()
+    })
+}
+
+fn ask_erase(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
+    let all: Vec<&Wanted> = dialog.wanted.iter().collect();
+    let size = format::bytes(sum(&all));
+    let drive = drive_of(&dialog.root);
+    let mut lines: Vec<AnyElement> = all
+        .iter()
+        .take(NAMED)
+        .map(|w| line(w.title.clone(), w.item.size, false, p))
+        .collect();
+    if let Some(more) = all.len().checked_sub(NAMED).filter(|n| *n > 0) {
+        let rest = sum(&all[NAMED..]);
+        lines.push(line(format!("và {more} mục khác"), rest, false, p));
+    }
+    let list = div()
+        .id("erase-list")
+        .flex()
+        .flex_col()
+        .flex_shrink(1.)
+        .min_h(px(0.))
+        .overflow_y_scroll()
+        .border_t_1()
+        .border_color(p.line)
+        .children(lines);
+    let cancel = ui::button("cancel", "Huỷ", Look::Soft, p)
+        .track_focus(&dialog.first)
+        .flex_1()
+        .h(px(46.))
+        .on_click(cx.listener(|this, _, w, cx| this.close_dialog(w, cx)));
+    let go = ui::button("erase", format!("Xoá hẳn {size}"), Look::Danger, p)
+        .flex_basis(px(0.))
+        .flex_grow(2.)
+        .h(px(46.))
+        .on_click(cx.listener(|this, _, w, cx| this.confirm_erase(w, cx)));
+    (
+        format!("Xoá hẳn {} mục?", all.len()),
+        vec![
+            paragraph(
+                format!(
+                    "Thùng rác của {drive} không đủ chỗ nên các mục này sẽ bị xoá thẳng, không qua Thùng rác. Không khôi phục lại được."
+                ),
+                p,
+            ),
+            list.into_any_element(),
+        ],
+        vec![cancel.into_any_element(), go.into_any_element()],
+    )
+}
+
 fn moving(dialog: &Dialog, done: usize, p: &Palette) -> Parts {
     let all = dialog.wanted.len();
     let title = dialog.wanted.get(done).map_or("", |w| w.title.as_str());
@@ -178,14 +242,20 @@ fn moving(dialog: &Dialog, done: usize, p: &Palette) -> Parts {
     } else {
         title.to_owned()
     };
-    (
-        "Đang chuyển vào Thùng rác…".into(),
-        vec![
-            ui::one_line(line).text_color(p.muted).into_any_element(),
-            progress(dialog, p),
-        ],
-        Vec::new(),
-    )
+    let mut body = vec![
+        ui::one_line(line).text_color(p.muted).into_any_element(),
+        progress(dialog, p),
+    ];
+    if dialog.erase {
+        let text = "Không dừng giữa chừng được. Đừng tắt app khi chưa xong.";
+        body.push(paragraph(text.into(), p));
+    }
+    let heading = if dialog.erase {
+        "Đang xoá hẳn…"
+    } else {
+        "Đang chuyển vào Thùng rác…"
+    };
+    (heading.into(), body, Vec::new())
 }
 
 /// How far the work of a dialog is, since when, and for how much longer.
@@ -233,13 +303,24 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
     let drive = drive_of(&dialog.root);
     let all = dialog.wanted.len();
     let moved: Vec<&Wanted> = dialog.moving().collect();
+    let did = if dialog.erase {
+        "xoá hẳn"
+    } else {
+        "chuyển"
+    };
     let heading = match moved.len() {
-        0 => "Chưa chuyển được mục nào".to_owned(),
-        n if n == all => format!("Đã chuyển {all} mục"),
-        n => format!("Đã chuyển {n} trên {all} mục"),
+        0 => format!("Chưa {did} được mục nào"),
+        n if n == all => format!("Đã {did} {all} mục"),
+        n => format!("Đã {did} {n} trên {all} mục"),
     };
     let mut text = if moved.is_empty() {
         String::new()
+    } else if dialog.erase {
+        format!(
+            "Đã xoá {} trong {}.",
+            format::bytes(dialog.moved_size()),
+            format::duration(dialog.took.as_secs())
+        )
     } else {
         format!(
             "{} đang nằm trong Thùng rác. Dọn sạch Thùng rác thì {drive} mới trống thêm.",
@@ -265,7 +346,9 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
                 .into_any_element(),
         );
     }
-    if !moved.is_empty() {
+    if let Some(erase) = erase_button(dialog, p, cx) {
+        buttons.push(erase);
+    } else if !moved.is_empty() && !dialog.erase {
         buttons.push(
             ui::button("empty-bin", "Dọn sạch Thùng rác", Look::Soft, p)
                 .flex_1()
@@ -288,7 +371,14 @@ fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {
 /// One box per cache that kept some files. Not a failure, so not in red.
 fn partly(dialog: &Dialog, p: &Palette) -> Vec<AnyElement> {
     let boxes = dialog.partly.iter().filter_map(|(i, moved)| {
-        let title = &dialog.wanted.get(*i)?.title;
+        let wanted = dialog.wanted.get(*i)?;
+        let title = &wanted.title;
+        let did = if dialog.erase { "xoá" } else { "chuyển" };
+        let why = if wanted.item.piecemeal {
+            "được giữ lại vì đang được dùng. Loại cache này luôn như vậy, bạn không cần làm gì."
+        } else {
+            "chưa xoá được, thường là vì đang được dùng hoặc bạn không có quyền."
+        };
         let (went, left) = (format::bytes(moved.size), format::bytes(moved.left));
         Some(
             div()
@@ -303,11 +393,9 @@ fn partly(dialog: &Dialog, p: &Palette) -> Vec<AnyElement> {
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("{title}, đã chuyển {went}")),
+                        .child(format!("{title}, đã {did} {went}")),
                 )
-                .child(div().text_color(p.warn).child(format!(
-                    "Còn {left} được giữ lại vì đang được dùng. Loại cache này luôn như vậy, bạn không cần làm gì."
-                )))
+                .child(div().text_color(p.warn).child(format!("Còn {left} {why}")))
                 .into_any_element(),
         )
     });
@@ -455,10 +543,10 @@ const PROGRAMS: usize = 3;
 fn explain(error: &RecycleError, size: &str, drive: &str, piecemeal: bool) -> String {
     match error {
         RecycleError::TooLarge => {
-            format!("Thùng rác của {drive} không chứa nổi {size} và app không xoá vĩnh viễn.")
+            format!("Thùng rác của {drive} không chứa nổi {size}.")
         }
         RecycleError::BinFull => format!(
-            "Thùng rác của {drive} sắp đầy. Chuyển thêm thì Windows xoá hẳn đồ cũ trong đó. Hãy xem và dọn Thùng rác trước."
+            "Thùng rác của {drive} sắp đầy. Chuyển thêm thì Windows xoá hẳn đồ cũ trong đó. Bạn có thể dọn Thùng rác trước, hoặc xoá hẳn mục này."
         ),
         RecycleError::InUse(_) if piecemeal => {
             "Mọi file trong này đang được dùng. Hãy dọn lại sau khi khởi động lại máy.".into()
@@ -486,7 +574,7 @@ mod tests {
         let say = |e: RecycleError| explain(&e, "41,2 GB", "ổ C:", false);
         assert_eq!(
             say(RecycleError::TooLarge),
-            "Thùng rác của ổ C: không chứa nổi 41,2 GB và app không xoá vĩnh viễn."
+            "Thùng rác của ổ C: không chứa nổi 41,2 GB."
         );
         assert!(say(RecycleError::InUse(vec!["a.exe".into()])).starts_with("a.exe đang"));
         let many = ["a", "b", "c", "d"].map(str::to_owned).to_vec();

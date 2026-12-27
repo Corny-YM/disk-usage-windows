@@ -432,6 +432,46 @@ fn the_bin_is_emptied_only_after_a_yes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_does_not_fit_is_erased_after_a_second_yes(cx: &mut TestAppContext) {
+    let (mut b, local, _tidy) = scanned_user(cx);
+    let dumps = local.join("CrashDumps");
+    let stage = |app: &DiskUsage| app.dialog.as_ref().map(|d| d.stage.clone());
+    // As if the bin were too small.
+    let ask = |b: &mut Bench| {
+        b.press("ctrl-4 delete");
+        assert_eq!(b.read(stage), Some(Stage::Ready));
+        assert!(!b.shows("ask-erase"));
+        let app = b.app.clone();
+        app.update(b.cx, |app, cx| {
+            let dialog = app.dialog.as_mut().unwrap();
+            dialog.kept.push((0, RecycleError::TooLarge));
+            cx.notify();
+        });
+        b.press("");
+        b.tab_to("ask-erase");
+        b.press("enter");
+        assert_eq!(b.read(stage), Some(Stage::AskErase));
+        // Enter twice in a hurry must not delete.
+        assert!(b.focused("cancel"));
+    };
+    ask(&mut b);
+    b.press("enter");
+    assert!(b.read(stage).is_none() && dumps.exists());
+
+    ask(&mut b);
+    b.tab_to("erase");
+    b.press("enter");
+    assert_eq!(b.read(stage), Some(Stage::Done));
+    b.read(|app| {
+        let dialog = app.dialog.as_ref().unwrap();
+        assert!(dialog.erase && dialog.kept.is_empty(), "{:?}", dialog.kept);
+        assert!(app.ticked().is_empty());
+    });
+    assert!(!dumps.exists() && local.exists());
+    assert!(!b.shows("empty-bin"));
+}
+
+#[gpui_kit::test]
 fn a_cache_in_use_goes_in_part(cx: &mut TestAppContext) {
     let tmp = user();
     let cache = tmp.path().join(r"place\AppData\Local\NVIDIA\DXCache");
