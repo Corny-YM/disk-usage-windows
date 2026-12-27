@@ -75,6 +75,23 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// What is left of a wait: "Sắp xong", "Còn khoảng 40 giây", "Còn khoảng 3 phút".
+/// Rounded up, as it is only a guess.
+pub fn left(seconds: u64) -> String {
+    match seconds {
+        0..=5 => "Sắp xong".into(),
+        6..=55 => format!("Còn khoảng {} giây", seconds.div_ceil(5) * 5),
+        56..=3540 => format!("Còn khoảng {} phút", seconds.div_ceil(60)),
+        _ => {
+            let tens = seconds.div_ceil(600);
+            match (tens / 6, tens % 6 * 10) {
+                (h, 0) => format!("Còn khoảng {h} giờ"),
+                (h, m) => format!("Còn khoảng {h} giờ {m} phút"),
+            }
+        }
+    }
+}
+
 /// "2 giờ trước". A clock set back reads as "vừa xong".
 pub fn ago(at: i64, now: i64) -> String {
     match (now - at).max(0) {
@@ -121,6 +138,16 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1024 * 1024 * 1024;
+
+    #[test]
+    fn time_left() {
+        assert_eq!(left(3), "Sắp xong");
+        assert_eq!(left(31), "Còn khoảng 35 giây");
+        assert_eq!(left(56), "Còn khoảng 1 phút");
+        assert_eq!(left(121), "Còn khoảng 3 phút");
+        assert_eq!(left(3541), "Còn khoảng 1 giờ");
+        assert_eq!(left(4000), "Còn khoảng 1 giờ 10 phút");
+    }
 
     #[test]
     fn sizes() {

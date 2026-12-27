@@ -1,13 +1,10 @@
 //! Asking before anything goes to the Recycle Bin, and what came of it.
 
-use std::sync::atomic::Ordering::Relaxed;
-
 use diskusage_core::cleanup::{Level, RecycleError};
 use diskusage_core::format;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Role, SharedString, TestSupportExt, Window, div, px,
-    relative,
 };
 
 use crate::app::{DiskUsage, NextButton, PreviousButton};
@@ -148,6 +145,9 @@ fn confirmation(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Pa
             .into_any_element(),
     );
     body.extend(kept(dialog, &drive, false, p, cx));
+    if !ready {
+        body.extend(ui::waiting(dialog.since.elapsed(), p).map(IntoElement::into_any_element));
+    }
 
     let label = if ready {
         format!("Chuyển {} mục, {}", going.len(), format::bytes(total))
@@ -172,35 +172,61 @@ fn confirmation(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Pa
 
 fn moving(dialog: &Dialog, done: usize, p: &Palette) -> Parts {
     let all = dialog.wanted.len();
-    let current = dialog.wanted.get(done);
-    let bytes = dialog.done.load(Relaxed);
-    let part = current.map_or(0., |w| bytes as f32 / w.item.size.max(1) as f32);
-    let title = match current {
-        Some(w) if bytes > 0 => format!("{}, đã chuyển {}", w.title, format::bytes(bytes)),
-        Some(w) => w.title.clone(),
-        None => String::new(),
+    let title = dialog.wanted.get(done).map_or("", |w| w.title.as_str());
+    let line = if all > 1 {
+        format!("Mục {} trên {all}: {title}", (done + 1).min(all))
+    } else {
+        title.to_owned()
     };
-    let bar = div()
-        .flex_none()
-        .h(px(6.))
-        .w_full()
-        .rounded(px(3.))
-        .bg(p.well)
-        .child(
-            div()
-                .h_full()
-                .w(relative((done as f32 + part.min(1.)) / all.max(1) as f32))
-                .rounded(px(3.))
-                .bg(p.accent),
-        );
     (
         "Đang chuyển vào Thùng rác…".into(),
         vec![
-            bar.into_any_element(),
-            ui::one_line(title).text_color(p.muted).into_any_element(),
+            ui::one_line(line).text_color(p.muted).into_any_element(),
+            progress(dialog, p),
         ],
         Vec::new(),
     )
+}
+
+/// How far the work of a dialog is, since when, and for how much longer.
+pub fn progress(dialog: &Dialog, p: &Palette) -> AnyElement {
+    let ran = dialog.since.elapsed();
+    let ends = |left: String, right: String| {
+        div()
+            .flex()
+            .justify_between()
+            .gap(px(12.))
+            .text_size(px(13.))
+            .text_color(p.muted)
+            .child(left)
+            .child(right)
+    };
+    let Some((done, all)) = dialog.amount() else {
+        return div().children(ui::waiting(ran, p)).into_any_element();
+    };
+    let amount = format!("{} trên {}", format::bytes(done), format::bytes(all));
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(28.))
+                        .line_height(px(34.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(format!("{}%", dialog.pace.percent())),
+                )
+                .child(amount),
+        )
+        .child(ui::progress_bar(Some(dialog.pace.part()), ran, p))
+        .child(ends(ui::time_spent(ran), ui::time_left(&dialog.pace)))
+        .into_any_element()
 }
 
 fn result(dialog: &Dialog, p: &Palette, cx: &mut Context<DiskUsage>) -> Parts {

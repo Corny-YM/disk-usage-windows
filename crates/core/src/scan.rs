@@ -87,14 +87,6 @@ impl Progress {
         lock(&self.finished).drain(..).collect()
     }
 
-    /// 0 to 99. `expected` is the previous total of the same place, or the used
-    /// space of its drive.
-    pub fn percent(&self, expected: u64) -> u8 {
-        let done = u128::from(self.bytes.load(Relaxed)) * 100;
-        done.checked_div(u128::from(expected))
-            .map_or(0, |p| p.min(99) as u8)
-    }
-
     fn report(&self, path: &str, bytes: u64) {
         let mut finished = lock(&self.finished);
         if finished.len() == REPORTS {

@@ -404,6 +404,7 @@ fn the_bin_is_emptied_only_after_a_yes(cx: &mut TestAppContext) {
                 *BIN.lock().unwrap() = BinContents::default();
                 Ok(())
             },
+            free: || 0,
         };
     });
     b.press("ctrl-1 ctrl-4");

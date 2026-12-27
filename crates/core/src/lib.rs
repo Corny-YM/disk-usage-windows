@@ -8,6 +8,7 @@ pub mod format;
 pub mod history;
 pub mod job;
 pub mod overview;
+pub mod pace;
 pub mod paths;
 pub mod platform;
 pub mod scan;

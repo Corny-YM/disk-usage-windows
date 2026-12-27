@@ -1,11 +1,15 @@
 //! Pieces every screen uses: icons, buttons, shapes, focus rings.
 
+use std::time::Duration;
+
+use diskusage_core::format;
+use diskusage_core::pace::Pace;
 use gpui_kit::base::ObservedElement;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Bounds, BoxShadow, Div, FontWeight, Hsla, Path, PathBuilder, Pixels, Role, SharedString,
-    Stateful, Svg, TestSupportExt, Window, div, point, px, svg,
+    Stateful, Svg, TestSupportExt, Window, div, point, px, relative, svg,
 };
 
 use crate::theme::Palette;
@@ -220,6 +224,70 @@ pub fn tooltip(
 ) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
     let text = text.into();
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// `part` from 0 to 1, or `None` when nobody knows how much there is: then
+/// something moves, to show that the work goes on.
+pub fn progress_bar(part: Option<f64>, ran: Duration, p: &Palette) -> Div {
+    /// Of the bar's width.
+    const SLIDER: f32 = 0.3;
+    let (from, width) = match part {
+        Some(part) => (0., part as f32),
+        None => {
+            let turn = ran.as_secs_f32() % 1.6 / 1.6;
+            let from = turn * (1. + SLIDER) - SLIDER;
+            (from.max(0.), (from + SLIDER).min(1.) - from.max(0.))
+        }
+    };
+    div()
+        .relative()
+        .flex_none()
+        .w_full()
+        .h(px(8.))
+        .rounded(px(4.))
+        .bg(p.well)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left(relative(from))
+                .h_full()
+                .w(relative(width))
+                .rounded(px(4.))
+                .bg(p.accent),
+        )
+}
+
+/// How long it has run, and how long it will still take.
+pub fn time_spent(ran: Duration) -> String {
+    format!("Đã chạy {}", format::clock(ran.as_secs()))
+}
+
+pub fn time_left(pace: &Pace) -> String {
+    match pace.left() {
+        // Always up: "0 seconds" would be wrong for up to a second.
+        Some(left) => format::left(left.as_secs() + 1),
+        None => "Đang ước tính thời gian còn lại".into(),
+    }
+}
+
+/// For a wait whose end nobody knows. Empty at first: most are over by then.
+pub fn waiting(ran: Duration, p: &Palette) -> Option<Div> {
+    (ran >= Duration::from_millis(500)).then(|| {
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .w_full()
+            .gap(px(8.))
+            .child(progress_bar(None, ran, p))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(p.muted)
+                    .child(time_spent(ran)),
+            )
+    })
 }
 
 /// A single line that ends in "…" when there is no room.

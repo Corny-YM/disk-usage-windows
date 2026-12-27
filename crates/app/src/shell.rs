@@ -332,7 +332,11 @@ fn side_bar(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> Div {
 fn scan_button(app: &DiskUsage, p: &Palette, cx: &mut Context<DiskUsage>) -> ui::Press {
     let (label, bg, fg) = match (&app.scan, app.place()) {
         (Some(scan), _) => (
-            format!("Đang quét {}", model::short_name(&scan.root)),
+            format!(
+                "Đang quét {}, {}%",
+                model::short_name(&scan.root),
+                scan.pace.percent()
+            ),
             p.well,
             p.ink,
         ),

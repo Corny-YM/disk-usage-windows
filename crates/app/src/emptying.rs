@@ -2,6 +2,10 @@
 //! Only ever after the user has seen what is in it and said yes.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::time::{Duration, Instant};
 
 use diskusage_core::format;
 use diskusage_core::platform::BinContents;
@@ -10,15 +14,20 @@ use gpui_kit::{Context, FontWeight, Window, div, px};
 
 use crate::app::{DiskUsage, present_volume};
 use crate::cleaning::{Dialog, Stage};
-use crate::dialog::{Parts, paragraph};
+use crate::dialog::{Parts, paragraph, progress};
 use crate::theme::Palette;
 use crate::ui::{self, Look};
+
+const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// The Recycle Bins of this computer; tests put something else here.
 #[derive(Clone, Copy)]
 pub struct Bin {
     pub read: fn() -> Option<BinContents>,
     pub empty: fn() -> io::Result<()>,
+    /// Free space of all drives together: Windows does not say how far it is,
+    /// but this grows while it deletes.
+    pub free: fn() -> u64,
 }
 
 impl Bin {
@@ -26,13 +35,56 @@ impl Bin {
     pub const REAL: Self = Self {
         read: diskusage_core::platform::bin_contents,
         empty: diskusage_core::platform::empty_recycle_bin,
+        free: free_space,
     };
     /// No test may ever get at the real one.
     #[cfg(test)]
     pub const REAL: Self = Self {
         read: || None,
         empty: || Err(io::ErrorKind::Unsupported.into()),
+        free: || 0,
     };
+
+    /// Empty them, which hold `had` bytes, and tell `freed` meanwhile. Returns what is in there after.
+    fn empty_watched(
+        self,
+        had: u64,
+        freed: &Arc<AtomicU64>,
+    ) -> (io::Result<()>, Option<BinContents>) {
+        let over = Arc::new(AtomicBool::new(false));
+        // Not waited for at the end, as looking may take a while.
+        let free = self.free;
+        let read = self.read;
+        let start = free();
+        let watch = |look: Box<dyn Fn() -> u64 + Send>| {
+            let (over, freed) = (over.clone(), freed.clone());
+            std::thread::spawn(move || {
+                while !over.load(Relaxed) {
+                    let begun = Instant::now();
+                    freed.fetch_max(look(), Relaxed);
+                    // Asking must not slow down the deleting.
+                    std::thread::sleep(LOOK_EVERY.max(begun.elapsed() * 5));
+                }
+            });
+        };
+        // Either may stand still for long: the space while other programs fill
+        // it, the bin while one huge folder is being deleted.
+        watch(Box::new(move || free().saturating_sub(start)));
+        watch(Box::new(move || {
+            read().map_or(0, |now| had.saturating_sub(now.size))
+        }));
+        let result = (self.empty)();
+        over.store(true, Relaxed);
+        (result, read())
+    }
+}
+
+#[cfg(not(test))]
+fn free_space() -> u64 {
+    use diskusage_core::platform::{DriveKind, volumes};
+    let all = volumes().into_iter();
+    let has_bin = |kind| matches!(kind, DriveKind::Fixed | DriveKind::Removable);
+    all.filter(|v| has_bin(v.kind)).map(|v| v.free).sum()
 }
 
 /// Where emptying stands.
@@ -43,9 +95,12 @@ pub enum Emptying {
     Ready(BinContents),
     /// Could not find out what is in there, so nothing is offered.
     Unknown,
-    Working,
+    /// Deleting this.
+    Working(BinContents),
     Done {
         freed: u64,
+        /// Seconds.
+        took: u64,
         /// What is in there now, if known.
         left: Option<BinContents>,
         error: Option<String>,
@@ -100,12 +155,14 @@ impl DiskUsage {
         let Stage::Emptying(Emptying::Ready(before)) = dialog.stage else {
             return;
         };
-        dialog.stage = Stage::Emptying(Emptying::Working);
+        dialog.begin(Stage::Emptying(Emptying::Working(before)));
+        let freed = dialog.done.clone();
         let number = dialog.number;
         window.focus(&dialog.panel, cx);
         cx.notify();
-        let Bin { read, empty } = self.bin;
-        let work = on_own_thread(move || (empty(), read()), cx);
+        self.keep_time(cx);
+        let bin = self.bin;
+        let work = on_own_thread(move || bin.empty_watched(before.size, &freed), cx);
         let roots: Vec<String> = self.places.iter().map(|p| p.root.clone()).collect();
         cx.spawn_in(window, async move |this, cx| {
             let (result, left) = match work.await {
@@ -133,6 +190,7 @@ impl DiskUsage {
                     };
                     dialog.stage = Stage::Emptying(Emptying::Done {
                         freed: before.size.saturating_sub(after),
+                        took: dialog.since.elapsed().as_secs(),
                         left,
                         error: result.err(),
                     });
@@ -177,7 +235,10 @@ pub fn parts(state: &Emptying, dialog: &Dialog, p: &Palette, cx: &mut Context<Di
     match state {
         Emptying::Looking => (
             ask(),
-            vec![paragraph("Đang xem trong Thùng rác có gì…".into(), p)],
+            vec![
+                paragraph("Đang xem trong Thùng rác có gì…".into(), p),
+                progress(dialog, p),
+            ],
             vec![close("Huỷ", Look::Soft, cx)],
         ),
         Emptying::Unknown => (
@@ -214,13 +275,21 @@ pub fn parts(state: &Emptying, dialog: &Dialog, p: &Palette, cx: &mut Context<Di
                 vec![close("Huỷ", Look::Soft, cx), go.into_any_element()],
             )
         }
-        Emptying::Working => (
+        Emptying::Working(_) => (
             "Đang dọn sạch Thùng rác…".into(),
-            vec![paragraph("Nhiều file thì có thể mất vài phút.".into(), p)],
+            vec![
+                progress(dialog, p),
+                paragraph("Không dừng giữa chừng được. Đừng tắt app khi chưa xong.".into(), p),
+            ],
             Vec::new(),
         ),
-        Emptying::Done { freed, left, error } => {
-            let (heading, text) = outcome(*freed, *left, error.as_deref());
+        Emptying::Done {
+            freed,
+            took,
+            left,
+            error,
+        } => {
+            let (heading, text) = outcome(*freed, *took, *left, error.as_deref());
             (
                 heading,
                 vec![paragraph(text, p)],
@@ -230,8 +299,17 @@ pub fn parts(state: &Emptying, dialog: &Dialog, p: &Palette, cx: &mut Context<Di
     }
 }
 
-fn outcome(freed: u64, left: Option<BinContents>, error: Option<&str>) -> (String, String) {
-    let freed_text = format!("Đã giải phóng {}.", format::bytes(freed));
+fn outcome(
+    freed: u64,
+    took: u64,
+    left: Option<BinContents>,
+    error: Option<&str>,
+) -> (String, String) {
+    let freed_text = format!(
+        "Đã giải phóng {} trong {}.",
+        format::bytes(freed),
+        format::duration(took)
+    );
     match (left.filter(|left| left.items > 0), error) {
         (Some(left), _) => {
             let rest = format!(
@@ -262,9 +340,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tells_how_far_it_is() {
+        static FREE: AtomicU64 = AtomicU64::new(1000);
+        let slow = Bin {
+            // One huge folder: the bin does not change until the end.
+            read: || Some(BinContents { items: 1, size: 9 }),
+            empty: || {
+                FREE.store(1004, Relaxed);
+                std::thread::sleep(LOOK_EVERY * 4);
+                Ok(())
+            },
+            free: || FREE.load(Relaxed),
+        };
+        let freed = Arc::default();
+        let (result, _) = slow.empty_watched(9, &freed);
+        assert!(result.is_ok());
+        assert_eq!(freed.load(Relaxed), 4);
+    }
+
+    #[test]
     fn says_what_became_of_it() {
         let holds = |items, size| Some(BinContents { items, size });
-        let heading = |freed, left, error| outcome(freed, left, error).0;
+        let heading = |freed, left, error| outcome(freed, 1, left, error).0;
         assert_eq!(heading(9, holds(0, 0), None), "Đã dọn sạch Thùng rác");
         assert_eq!(heading(9, holds(0, 0), Some("x")), "Đã dọn sạch Thùng rác");
         assert_eq!(heading(9, holds(1, 5), None), "Đã dọn một phần Thùng rác");

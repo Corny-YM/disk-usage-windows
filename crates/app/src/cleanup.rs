@@ -97,11 +97,13 @@ pub fn render(
                 .child(total_bar(app, p, cx))
         }
     } else {
-        page.child(ui::empty(
-            "Đang tìm thứ dọn được…",
-            "Thường chỉ mất vài giây.",
-            p,
-        ))
+        let ran = place.offers.since.map(|since| since.elapsed());
+        page.child(
+            ui::empty("Đang tìm thứ dọn được…", "Thường chỉ mất vài giây.", p).children(
+                ran.and_then(|ran| ui::waiting(ran, p))
+                    .map(|wait| wait.w(px(320.))),
+            ),
+        )
     };
     page.into_any_element()
 }

@@ -12,6 +12,7 @@ use diskusage_core::cleanup;
 use diskusage_core::history::Since;
 use diskusage_core::job::{self, JobError};
 use diskusage_core::overview::{self, Comparison, Overview};
+use diskusage_core::pace::Pace;
 use diskusage_core::platform::{self, BinContents, KnownFolders, Volume};
 use diskusage_core::scan::{Finished, Progress, Scan, ScanError};
 use diskusage_core::settings::{self, Schedule, Settings, WindowPlace};
@@ -114,6 +115,9 @@ pub struct RunningScan {
     pub started: Instant,
     /// Total bytes the percentage is measured against.
     pub expected: u64,
+    /// `expected` is only an upper limit, so time cannot be told from it.
+    pub first_time: bool,
+    pub pace: Pace,
     pub cards: VecDeque<Card>,
     /// Cards shown so far; also picks the colour of the next one.
     pub card_count: usize,
@@ -129,7 +133,7 @@ pub struct Card {
 
 pub const CARDS: usize = 5;
 const CARD_EVERY: Duration = Duration::from_millis(450);
-const FRAME: Duration = Duration::from_millis(33);
+pub(crate) const FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Default)]
 pub struct Browse {
@@ -173,6 +177,8 @@ pub struct DiskUsage {
     pub clean: Clean,
     pub plan: Plan,
     pub dialog: Option<Dialog>,
+    /// See [`DiskUsage::keep_time`].
+    pub(crate) keeps_time: bool,
     pub(crate) bin: Bin,
     /// What the Recycle Bins held when last looked at.
     pub in_bin: Option<BinContents>,
@@ -244,6 +250,7 @@ impl DiskUsage {
             clean: Clean::default(),
             plan: Plan::default(),
             dialog: None,
+            keeps_time: false,
             bin: Bin::REAL,
             in_bin: None,
             dialogs: 0,
@@ -535,6 +542,7 @@ impl DiskUsage {
         window.focus(&focus.clone(), cx);
         if screen == Screen::Clean {
             self.look_in_bin(cx);
+            self.keep_time(cx);
         }
         cx.notify();
     }
@@ -738,19 +746,21 @@ impl DiskUsage {
 
     fn start_scan(&mut self, root: String, window: &mut Window, cx: &mut Context<Self>) {
         let progress = Arc::new(Progress::default());
-        let expected =
-            self.places
-                .iter()
-                .find(|p| p.root == root)
-                .and_then(|p| match &p.overview {
-                    Some(overview) => Some(overview.latest.total_bytes),
-                    None => p.volume.as_ref().map(Volume::used),
-                });
+        let place = self.places.iter().find(|p| p.root == root);
+        let before = place.and_then(|p| p.overview.as_ref());
+        let expected = match before {
+            Some(overview) => Some(overview.latest.total_bytes),
+            None => place.and_then(|p| p.volume.as_ref()).map(Volume::used),
+        };
+        // All that is used on a drive is a good guess for the whole drive only.
+        let first_time = before.is_none() && Path::new(&root).parent().is_some();
         self.scan = Some(RunningScan {
             root: root.clone(),
             progress: progress.clone(),
             started: Instant::now(),
             expected: expected.unwrap_or(0),
+            first_time,
+            pace: Pace::default(),
             cards: VecDeque::new(),
             card_count: 0,
             next_card: None,
@@ -788,7 +798,8 @@ impl DiskUsage {
                         .is_some_and(|s| Arc::downgrade(&s.progress).ptr_eq(&progress));
                     if same {
                         this.collect_cards();
-                        if this.screen == Screen::Scanning {
+                        // Everywhere else only the percentage is shown.
+                        if this.scan_went_on() || this.screen == Screen::Scanning {
                             cx.notify();
                         }
                     }
@@ -800,6 +811,21 @@ impl DiskUsage {
             }
         })
         .detach();
+    }
+
+    /// Whether there is another percentage to show.
+    fn scan_went_on(&mut self) -> bool {
+        let Some(scan) = &mut self.scan else {
+            return false;
+        };
+        // Waiting for another scan says nothing about the speed of this one.
+        if scan.expected == 0 || scan.progress.is_waiting() {
+            return false;
+        }
+        let before = scan.pace.percent();
+        let done = scan.progress.bytes.load(Relaxed) as f64 / scan.expected as f64;
+        scan.pace.update(scan.started.elapsed(), done);
+        scan.pace.percent() != before
     }
 
     fn collect_cards(&mut self) {

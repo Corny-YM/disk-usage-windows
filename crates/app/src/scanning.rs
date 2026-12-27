@@ -19,7 +19,7 @@ use crate::ui::{self, Look};
 const RING: f32 = 236.;
 const RING_WIDTH: f32 = 14.;
 /// Everything above the cards, title bar included.
-const ABOVE_CARDS: f32 = 456.;
+const ABOVE_CARDS: f32 = 476.;
 const CARD_STEP: f32 = 46.;
 const RISE: Duration = Duration::from_millis(380);
 
@@ -62,19 +62,26 @@ fn running(
     cx: &mut Context<DiskUsage>,
 ) -> Div {
     let progress = &scan.progress;
-    let percent = progress.percent(scan.expected);
+    let percent = scan.pace.percent();
     let bytes = format::bytes(progress.bytes.load(Relaxed));
     let errors = progress.errors.load(Relaxed);
     let line = if progress.is_waiting() {
         "Đang chờ một lần quét khác xong".to_owned()
     } else {
         format!(
-            "{} tệp, {} thư mục, {}",
+            "{} tệp, {} thư mục",
             format::count(progress.files.load(Relaxed)),
             format::count(progress.dirs.load(Relaxed)),
-            format::clock(scan.started.elapsed().as_secs()),
         )
     };
+    let left = if progress.is_waiting() {
+        "Quét ngay khi tới lượt".to_owned()
+    } else if scan.first_time {
+        "Lần đầu quét nơi này nên chưa ước tính được thời gian".to_owned()
+    } else {
+        ui::time_left(&scan.pace)
+    };
+    let time = format!("{}. {left}", ui::time_spent(scan.started.elapsed()));
     let quiet = || div().text_color(p.muted);
     div()
         .flex()
@@ -104,7 +111,15 @@ fn running(
                 )
                 .child(quiet().child(bytes)),
         )
-        .child(quiet().flex_none().child(line))
+        .child(
+            quiet()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .items_center()
+                .child(div().h(px(20.)).child(line))
+                .child(div().h(px(20.)).child(time)),
+        )
         // Keeps its line when empty, so the button never jumps away.
         .child(
             quiet()

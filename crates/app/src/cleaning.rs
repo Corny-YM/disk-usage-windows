@@ -5,16 +5,18 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, SystemTime};
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Instant, SystemTime};
 
 use diskusage_core::cleanup::{
     self, Advice, Item, Kept, Level, Moved, Protection, RecycleError, Suggestion,
 };
+use diskusage_core::pace::Pace;
 use diskusage_core::platform::{self, KnownFolders};
 use diskusage_core::tree::{Node, NodeKind};
 use gpui_kit::{AppContext, Context, FocusHandle, ScrollStrategy, UniformListScrollHandle, Window};
 
-use crate::app::{DiskUsage, Place, Screen, present_volume};
+use crate::app::{DiskUsage, FRAME, Place, Screen, present_volume};
 use crate::emptying::Emptying;
 use crate::model;
 
@@ -58,6 +60,8 @@ pub struct Offers {
     moved: Vec<(Vec<String>, u64)>,
     /// Tells advice about an older tree from the current one.
     revision: u64,
+    /// When the work on `advice` began.
+    pub since: Option<Instant>,
 }
 
 /// One thing the user wants in the Recycle Bin.
@@ -93,8 +97,11 @@ pub struct Dialog {
     pub kept: Vec<(usize, RecycleError)>,
     /// Which of `wanted` went only in part.
     pub partly: Vec<(usize, Moved)>,
-    /// Bytes moved of the one being worked on.
+    /// Bytes moved of the one being worked on, or bytes gone from the bin.
     pub done: Arc<AtomicU64>,
+    /// When the current stage began.
+    pub since: Instant,
+    pub pace: Pace,
     /// Holds the focus while there is no button to.
     pub panel: FocusHandle,
     /// The harmless button.
@@ -103,6 +110,46 @@ pub struct Dialog {
 }
 
 impl Dialog {
+    /// The user has to wait now. Also starts the clock.
+    pub(crate) fn begin(&mut self, stage: Stage) {
+        self.stage = stage;
+        self.done = Arc::default();
+        self.since = Instant::now();
+        self.pace = Pace::default();
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Checking
+                | Stage::Moving(_)
+                | Stage::Emptying(Emptying::Looking | Emptying::Working(_))
+        )
+    }
+
+    /// Bytes dealt with and bytes in all, where that can be told.
+    pub fn amount(&self) -> Option<(u64, u64)> {
+        let done = self.done.load(Relaxed);
+        let (done, all) = match &self.stage {
+            Stage::Moving(n) => {
+                let sizes = || self.wanted.iter().map(|w| w.item.size);
+                let current = sizes().nth(*n).unwrap_or(0);
+                let before: u64 = sizes().take(*n).sum();
+                (before + done.min(current), sizes().sum())
+            }
+            Stage::Emptying(Emptying::Working(before)) => (done.min(before.size), before.size),
+            _ => return None,
+        };
+        (all > 0).then_some((done, all))
+    }
+
+    fn keep_pace(&mut self) {
+        if let Some((done, all)) = self.amount() {
+            self.pace
+                .update(self.since.elapsed(), done as f64 / all as f64);
+        }
+    }
+
     /// What is not kept.
     pub fn moving(&self) -> impl Iterator<Item = &Wanted> {
         let kept = |i: &usize| self.kept.iter().any(|(k, _)| k == i);
@@ -155,8 +202,10 @@ impl DiskUsage {
         let revision = place.offers.revision + 1;
         place.offers = Offers {
             revision,
+            since: Some(Instant::now()),
             ..Offers::default()
         };
+        self.keep_time(cx);
         let Some(folders) = self.folders.clone() else {
             return;
         };
@@ -426,12 +475,15 @@ impl DiskUsage {
             kept: Vec::new(),
             partly: Vec::new(),
             done: Arc::default(),
+            since: Instant::now(),
+            pace: Pace::default(),
             panel: cx.focus_handle(),
             first: cx.focus_handle().tab_stop(true),
             number: self.dialogs,
         };
         window.focus(&dialog.first, cx);
         self.dialog = Some(dialog);
+        self.keep_time(cx);
         cx.notify();
         self.dialogs
     }
@@ -467,15 +519,14 @@ impl DiskUsage {
         let Some(dialog) = self.dialog.as_mut().filter(|_| !wanted.is_empty()) else {
             return;
         };
-        dialog.stage = Stage::Moving(0);
+        dialog.begin(Stage::Moving(0));
         dialog.kept.clear();
         dialog.partly.clear();
-        dialog.done = Arc::default();
         dialog.wanted = wanted.clone();
         window.focus(&dialog.panel, cx);
         cx.notify();
         let (number, root) = (dialog.number, dialog.root.clone());
-        self.watch_moving(number, cx);
+        self.keep_time(cx);
         let data_dir = self.data_dir.clone();
         cx.spawn_in(window, async move |this, cx| {
             let guard = guard(folders, data_dir, cx).await;
@@ -536,22 +587,37 @@ impl DiskUsage {
         .detach();
     }
 
-    /// Keep the progress bar going while a large cache is moved file by file.
-    fn watch_moving(&self, number: u64, cx: &mut Context<Self>) {
+    /// Whether something on screen shows how long it has been going on. Scans
+    /// have a clock of their own.
+    fn shows_time(&self) -> bool {
+        self.dialog.as_ref().is_some_and(Dialog::is_waiting)
+            || (self.screen == Screen::Clean
+                && self
+                    .place()
+                    .is_some_and(|p| p.offers.advice.is_none() && p.offers.since.is_some()))
+    }
+
+    /// Keep the clocks and progress bars going for as long as there are any.
+    /// Call it whenever a wait may have begun.
+    pub(crate) fn keep_time(&mut self, cx: &mut Context<Self>) {
+        if self.keeps_time {
+            return;
+        }
+        self.keeps_time = true;
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let moving = this.update(cx, |this, cx| {
-                    let dialog = this.dialog_numbered(number);
-                    let moving = dialog.is_some_and(|d| matches!(d.stage, Stage::Moving(_)));
-                    if moving {
+                cx.background_executor().timer(FRAME).await;
+                let goes_on = this.update(cx, |this, cx| {
+                    this.keeps_time = this.shows_time();
+                    if this.keeps_time {
+                        if let Some(dialog) = &mut this.dialog {
+                            dialog.keep_pace();
+                        }
                         cx.notify();
                     }
-                    moving
+                    this.keeps_time
                 });
-                if !moving.unwrap_or(false) {
+                if !goes_on.unwrap_or(false) {
                     return;
                 }
             }
@@ -598,7 +664,7 @@ impl DiskUsage {
         let busy = |d: &Dialog| {
             matches!(
                 d.stage,
-                Stage::Moving(_) | Stage::Emptying(Emptying::Working)
+                Stage::Moving(_) | Stage::Emptying(Emptying::Working(_))
             )
         };
         if self.dialog.as_ref().is_some_and(busy) {

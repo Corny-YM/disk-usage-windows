@@ -435,14 +435,3 @@ fn reports_folders_once_they_are_complete() {
     assert_eq!(progress.bytes.load(Relaxed), total);
     assert!(progress.take_finished().is_empty());
 }
-
-#[test]
-fn percent_never_says_done() {
-    let progress = Progress::default();
-    assert_eq!(progress.percent(0), 0);
-    progress.bytes.store(50, Relaxed);
-    assert_eq!(progress.percent(0), 0);
-    assert_eq!(progress.percent(200), 25);
-    assert_eq!(progress.percent(50), 99);
-    assert_eq!(progress.percent(10), 99);
-}
