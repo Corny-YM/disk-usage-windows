@@ -297,6 +297,8 @@ fn erasing_leaves_nothing_behind() {
     let home = Home::new();
     let deep = home.file(r"đồ cũ\sâu\hơn\một.bin");
     let read_only = home.file(r"đồ cũ\chỉ đọc.bin");
+    // Tiny files take no room of their own on NTFS.
+    fs::write(&read_only, vec![1; 64 * 1024]).unwrap();
     let mut permissions = fs::metadata(&read_only).unwrap().permissions();
     permissions.set_readonly(true);
     fs::set_permissions(&read_only, permissions).unwrap();
@@ -321,6 +323,7 @@ fn erasing_a_folder_in_use_takes_nothing() {
     let home = Home::new();
     let open = home.file(r"cache\sâu\open.bin");
     let other = home.file(r"cache\other.bin");
+    fs::write(&other, vec![1; 64 * 1024]).unwrap();
     let folder = other.parent().unwrap();
     let guard = home.guard();
     let held = OpenOptions::new()
