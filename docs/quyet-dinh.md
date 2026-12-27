@@ -58,6 +58,8 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Bộ cài hỏi gỡ bản cũ rồi mới cài (27/12/2026, người dùng yêu cầu).** Chọn sẵn cách gỡ trước. Lịch tự quét bị bộ gỡ xoá nên app đăng ký lại ngay sau khi cài.
 
+**Bắt người dùng đợi thì phải có tiến trình (27/12/2026, người dùng yêu cầu).** Áp dụng cho mọi tính năng, kể cả sau này. Việc nào Windows không báo tiến trình thì đo gián tiếp, không đo được thì nói thẳng.
+
 **CRT tĩnh đặt trong `.cargo/config.toml` (24/12/2026, M5).** Áp dụng cho mọi bản build, để bản dev và bản phát hành không khác nhau.
 
 ## Còn mở

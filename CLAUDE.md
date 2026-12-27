@@ -52,5 +52,6 @@ Trước khi báo xong việc: fmt, clippy và test phải sạch. Việc chạm
 - Mỗi khối `unsafe` có comment `// SAFETY:` giải thích vì sao đúng.
 - Không `unwrap()` trên dữ liệu từ hệ thống file hoặc Windows; lỗi đọc một mục thì đếm và đi tiếp.
 - Việc lâu (quét, SQLite, xoá) chạy ngoài luồng giao diện.
+- **Bắt người dùng đợi thì phải cho thấy tiến trình.** Mọi việc có thể quá nửa giây, kể cả tính năng mới, phải hiện: tới đâu rồi (phần trăm và lượng đã xong trên tổng), đã chạy bao lâu, còn khoảng bao lâu. Không biết tổng thì hiện thanh chạy và thời gian đã chạy. Không bịa số. Cách làm ở `docs/specs/07-giao-dien.md`, mục "Khi phải đợi".
 - Thêm thư viện mới thì nêu lý do trong `docs/quyet-dinh.md`.
 - gpui-kit thay đổi nhanh: đọc mã nguồn đúng phiên bản trong `~/.cargo/registry/src/` thay vì đoán API.

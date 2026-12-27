@@ -73,7 +73,7 @@ Nút ở góc màn Dọn dẹp, chỉ hiện khi Thùng rác có đồ, và ở 
 
 1. Bấm nút thì app đọc lại Thùng rác bằng `SHQueryRecycleBin` cho mọi ổ.
 2. Hộp hỏi lại nêu số mục, dung lượng, nói rõ gồm cả thứ xoá ngoài app và không khôi phục được. Có đường mở Thùng rác để xem trước. Nút "Huỷ" giữ tiêu điểm.
-3. Xác nhận thì gọi `SHEmptyRecycleBin`, rồi đọc lại Thùng rác và dung lượng trống của mọi nơi quét.
+3. Xác nhận thì gọi `SHEmptyRecycleBin`, hiện tiến trình trong lúc chờ (xem `07-giao-dien.md`), rồi đọc lại Thùng rác và dung lượng trống của mọi nơi quét.
 4. Còn sót thì nói còn bao nhiêu. Không đọc được Thùng rác thì không cho xoá.
 
 ## Test

@@ -69,7 +69,7 @@ Hiện khi chưa có nơi quét nào. Chọn sẵn thư mục người dùng. M�
 
 ### Đang quét (`06-dang-quet.png`)
 
-Vòng tiến độ, số file, số thư mục, thời gian, số thư mục không đọc được, nút dừng, các thư mục vừa quét xong trôi lên.
+Vòng tiến độ, số file, số thư mục, thời gian đã chạy và còn lại, số thư mục không đọc được, nút dừng, các thư mục vừa quét xong trôi lên.
 
 - Chuyển sang màn khác khi đang quét được. Nút quét trên thanh bên thành "Đang quét C:" và bấm vào để quay lại.
 - Không có thư mục nào bị chặn thì ẩn dòng đó.
@@ -114,3 +114,24 @@ Hành vi ở `05-xoa-an-toan.md`. Mở hộp thoại thì tiêu điểm nằm �
 - Màu không phải dấu hiệu duy nhất: mức an toàn luôn kèm chữ.
 - Windows tắt hiệu ứng động (`SPI_GETCLIENTAREAANIMATION`) thì bỏ chuyển động ở màn quét.
 - Chữ to 150% không bị cắt.
+
+## Khi phải đợi
+
+Áp dụng cho mọi việc có thể quá nửa giây, kể cả tính năng thêm sau này.
+
+| Biết tổng khối lượng | Hiện gì |
+|---|---|
+| Có | Phần trăm, "3,9 GB trên 9,0 GB", thanh tiến trình, "Đã chạy 0:11", "Còn khoảng 15 giây" |
+| Không | Thanh chạy qua lại và "Đã chạy 0:11". Nửa giây đầu chưa hiện để khỏi nháy |
+
+- Thời gian còn lại do `core::pace::Pace` tính, chủ yếu theo tốc độ 30 giây gần nhất. 3 giây đầu, hoặc đứng yên từ 10 giây, thì ghi "Đang ước tính thời gian còn lại".
+- Phần trăm không lùi và dừng ở 99% cho tới khi xong thật.
+- Không dừng giữa chừng được thì nói trước. Dừng được thì có nút.
+- Phần vẽ dùng chung: `dialog::progress`, `ui::progress_bar`, `ui::waiting`. Gọi `Dialog::begin` và `keep_time` khi bắt đầu đợi.
+
+| Việc | Tiến trình tính theo |
+|---|---|
+| Quét | Tổng của lần quét trước, hoặc dung lượng đã dùng của ổ. Quét một thư mục lần đầu thì không có gì để đoán nên nói thẳng là chưa ước tính được |
+| Chuyển vào Thùng rác | Dung lượng các mục đã chuyển |
+| Dọn sạch Thùng rác | Windows không báo tiến trình. Lấy số lớn hơn giữa dung lượng trống tăng thêm và phần Thùng rác đã vơi |
+| Kiểm tra trước khi chuyển, xem Thùng rác, tìm thứ dọn được | Không biết tổng |
