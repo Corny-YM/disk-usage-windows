@@ -60,6 +60,8 @@ Mỗi mục là một điều đã chốt. Muốn đổi thì hỏi người dù
 
 **Bắt người dùng đợi thì phải có tiến trình (27/12/2026, người dùng yêu cầu).** Áp dụng cho mọi tính năng, kể cả sau này. Việc nào Windows không báo tiến trình thì đo gián tiếp, không đo được thì nói thẳng.
 
+**Cho xoá hẳn khi Thùng rác không đủ chỗ (27/12/2026, người dùng yêu cầu).** Thay cho quy định "app không xoá vĩnh viễn". Chỉ mời khi Thùng rác không chứa nổi, và hỏi lại ở hộp riêng. Mục được bảo vệ vẫn không xoá được. Docker vẫn chỉ hiện lệnh, vì xoá file ổ ảo là mất hết container.
+
 **CRT tĩnh đặt trong `.cargo/config.toml` (24/12/2026, M5).** Áp dụng cho mọi bản build, để bản dev và bản phát hành không khác nhau.
 
 ## Còn mở

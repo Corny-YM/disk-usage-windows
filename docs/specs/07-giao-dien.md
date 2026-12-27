@@ -132,6 +132,6 @@ Hành vi ở `05-xoa-an-toan.md`. Mở hộp thoại thì tiêu điểm nằm �
 | Việc | Tiến trình tính theo |
 |---|---|
 | Quét | Tổng của lần quét trước, hoặc dung lượng đã dùng của ổ. Quét một thư mục lần đầu thì không có gì để đoán nên nói thẳng là chưa ước tính được |
-| Chuyển vào Thùng rác | Dung lượng các mục đã chuyển |
+| Chuyển vào Thùng rác, xoá hẳn | Dung lượng các mục đã xong |
 | Dọn sạch Thùng rác | Windows không báo tiến trình. Lấy số lớn hơn giữa dung lượng trống tăng thêm và phần Thùng rác đã vơi |
 | Kiểm tra trước khi chuyển, xem Thùng rác, tìm thứ dọn được | Không biết tổng |

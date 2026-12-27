@@ -1,6 +1,6 @@
 # 05. Xoá an toàn
 
-App chỉ có một cách bỏ đi một thứ: chuyển vào Thùng rác. Không vào được thì mục đó ở nguyên chỗ cũ. Xoá hẳn chỉ có ở nút "Dọn sạch Thùng rác", xem cuối trang.
+App chỉ có một cách bỏ đi một thứ: chuyển vào Thùng rác. Không vào được thì mục đó ở nguyên chỗ cũ. Xoá hẳn chỉ có hai chỗ, đều phải xác nhận riêng: mục Thùng rác không đủ chỗ, và nút "Dọn sạch Thùng rác".
 
 ## Trình tự
 
@@ -41,8 +41,8 @@ COM chạy trên luồng nền riêng, không phải luồng giao diện.
 
 | Tình huống | App làm gì |
 |---|---|
-| Quá lớn cho Thùng rác | Giữ nguyên. Với Docker thì hiện lệnh `docker system prune`; mục khác thì có nút mở trong Explorer |
-| Thùng rác sắp đầy | Giữ nguyên. Khi đầy, Windows tự xoá hẳn đồ cũ trong Thùng rác, nên app không chuyển thêm mà mời người dùng dọn Thùng rác trước |
+| Quá lớn cho Thùng rác | Giữ nguyên. Với Docker thì hiện lệnh `docker system prune`; mục khác thì có nút mở trong Explorer và nút "Xoá hẳn" |
+| Thùng rác sắp đầy | Giữ nguyên. Khi đầy, Windows tự xoá hẳn đồ cũ trong Thùng rác, nên app không chuyển thêm mà mời người dùng dọn Thùng rác trước, hoặc xoá hẳn mục này |
 | Đang được dùng | Giữ nguyên, nêu tối đa 3 chương trình đóng được, có nút "Thử lại". Không nêu Explorer, dịch vụ, tiến trình của Windows hay chính app này |
 | Cache đổ bóng có file đang mở | Chuyển các file còn lại, nói đã chuyển bao nhiêu và còn bao nhiêu. Không coi là lỗi, không có "Thử lại" |
 | Đã đổi hoặc biến mất | Bỏ qua, gợi ý quét lại |
@@ -67,6 +67,17 @@ Dùng Restart Manager: `RmStartSession`, `RmRegisterResources`, `RmGetList`, `Rm
 
 `Item::piecemeal` chỉ bật cho cache đổ bóng. Từng file đi qua `cleanup::protection` rồi `platform::recycle`; các thư mục ở lại. `Moved` cho biết phần đã chuyển (`size`) và phần còn lại (`left`, `left_files`). Không chuyển được file nào thì trả về lỗi của file đầu tiên.
 
+## Xoá hẳn khi Thùng rác không đủ chỗ
+
+Chỉ mời khi lỗi là `TooLarge` hoặc `BinFull`, và mục không có lệnh dọn riêng. Còn mục khác chuyển được thì chuyển trước, hộp kết quả mới mời xoá hẳn phần còn lại.
+
+1. Nút "Xoá hẳn 8,8 GB…" chỉ mở hộp hỏi, không xoá.
+2. Hộp hỏi liệt kê từng mục, nói không khôi phục được. "Huỷ" giữ tiêu điểm nên bấm Enter hai lần liền không xoá gì.
+3. `cleanup::erase` kiểm tra lại như khi chuyển: còn đúng loại, không được bảo vệ, mục Temp đủ 24 giờ. Lỗi khác ngoài thiếu chỗ thì không xoá.
+4. Thư mục được đổi tên sang `.disk-usage-dang-xoa-<pid>` cạnh đó rồi mới xoá. Windows không cho đổi tên khi có file đang mở bên trong, nên biết ngay là đang được dùng mà chưa mất gì. Còn sót thì đổi lại tên cũ.
+5. Cache đổ bóng xoá từng file như khi chuyển, thư mục ở lại.
+6. Liên kết thì chỉ xoá chính liên kết, không đụng nơi nó trỏ tới.
+
 ## Dọn sạch Thùng rác
 
 Nút ở góc màn Dọn dẹp, chỉ hiện khi Thùng rác có đồ, và ở hộp kết quả sau khi chuyển.
@@ -83,4 +94,5 @@ Nút ở góc màn Dọn dẹp, chỉ hiện khi Thùng rác có đồ, và ở 
 - Test tự động chỉ chuyển file do chính test tạo trong thư mục tạm
 - `RecycleError` cho mục không tồn tại và mục được bảo vệ
 - Một mục lỗi giữa danh sách không làm hỏng các mục khác
+- `erase`: file chỉ đọc, thư mục đang dùng thì còn nguyên cả thư mục, không theo junction, không đụng thứ được bảo vệ
 - File đang mở bởi chính test trả về `InUse` hoặc lỗi rõ ràng, và file còn nguyên

@@ -9,11 +9,11 @@ Trong `settings.json`:
 ```json
 {
   "version": 1,
-  "places": ["C:\\Users\\minh", "D:\\"],
+  "places": ["C:\\Users\\Corny-YM", "D:\\"],
   "schedule": {
     "enabled": true,
     "hours": [9, 21],
-    "places": ["C:\\Users\\minh"],
+    "places": ["C:\\Users\\Corny-YM"],
     "skip_on_battery": true
   }
 }

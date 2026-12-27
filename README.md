@@ -60,7 +60,7 @@ Có tài khoản GitHub thì bấm **Watch > Custom > Releases** ở đầu tran
 - **Ổ đĩa:** còn trống bao nhiêu, thư mục nào chiếm nhiều chỗ nhất.
 - **Duyệt:** đi từng cấp thư mục, mở trong Explorer hoặc chuyển vào Thùng rác.
 - **Thay đổi:** so sánh các lần quét để thấy thư mục nào tăng, giảm.
-- **Dọn dẹp:** gợi ý thứ dọn được. App chỉ chuyển vào Thùng rác. Xoá hẳn chỉ xảy ra khi bạn bấm "Dọn sạch Thùng rác" và xác nhận.
+- **Dọn dẹp:** gợi ý thứ dọn được. App chỉ chuyển vào Thùng rác. Xoá hẳn chỉ xảy ra khi bạn dọn sạch Thùng rác, hoặc chọn xoá hẳn thứ mà Thùng rác không đủ chỗ. App luôn hỏi lại trước.
 - **Lịch tự quét:** quét theo giờ đã đặt, kể cả khi app đang đóng.
 
 App không cần quyền quản trị và không gửi gì ra mạng.

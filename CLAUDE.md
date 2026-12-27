@@ -35,8 +35,12 @@ Trước khi báo xong việc: fmt, clippy và test phải sạch. Việc chạm
 
 ## Luật bắt buộc
 
-1. **Không bao giờ xoá vĩnh viễn.** Chỉ chuyển vào Thùng rác qua `platform::recycle`. Không gọi `fs::remove_*` trên đường dẫn của người dùng. Ngoại lệ: file trong thư mục dữ liệu của app và thư mục tạm do test tự tạo. Người dùng dọn sạch Thùng rác bằng nút riêng, sau khi xác nhận: chỉ qua `platform::empty_recycle_bin`, chỉ từ `emptying.rs`, và test không bao giờ gọi hàm thật.
-2. **Không chạm vào dữ liệu được bảo vệ.** Mọi đường dẫn sắp vào Thùng rác phải qua `cleanup::protection`, kể cả khi người dùng tự chọn ở màn Duyệt.
+1. **Không tự ý xoá vĩnh viễn.** Mặc định chỉ chuyển vào Thùng rác qua `platform::recycle`. Chỉ có hai đường xoá hẳn, đều do người dùng bấm nút riêng và xác nhận ở hộp nói rõ là không khôi phục được:
+   - `cleanup::erase`: mục mà Thùng rác không đủ chỗ. Chỉ gọi từ `confirm_erase`, và vẫn qua `cleanup::protection`.
+   - `platform::empty_recycle_bin`: dọn sạch Thùng rác. Chỉ gọi từ `emptying.rs`, test không bao giờ gọi hàm thật.
+
+   Ngoài `cleanup/erase.rs`, không gọi `fs::remove_*` trên đường dẫn của người dùng. Ngoại lệ: file trong thư mục dữ liệu của app và thư mục tạm do test tự tạo.
+2. **Không chạm vào dữ liệu được bảo vệ.** Mọi đường dẫn sắp vào Thùng rác hoặc bị xoá phải qua `cleanup::protection`, kể cả khi người dùng tự chọn ở màn Duyệt.
 3. **Quét chỉ đọc thông tin, không mở nội dung file.** Mở file OneDrive chỉ có trên mây sẽ kéo nó về máy.
 4. **Test không đụng dữ liệu thật.** Dùng thư mục tạm và đặt `DISKUSAGE_DATA_DIR`. Không thử dọn dẹp trên thư mục người dùng.
 5. **App không cần quyền quản trị.** Không thêm `requireAdministrator`.
